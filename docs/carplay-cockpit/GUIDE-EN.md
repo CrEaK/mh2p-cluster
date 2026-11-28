@@ -93,7 +93,9 @@ For software `P2711` and `P2873`. Off until you switch it on:
   behave as before, set the lines back to `0` and insert the card again; that takes the hook
   out.
 - Tested so far: the box and the flag in an A6 C8 on P2711, the head-up display arrow in a
-  Q8 on P2711. On P2873 it has not been confirmed on a car yet; please report how it goes.
+  Q8 on P2711, and box, arrow and flag in an S6 C8 on P2873.
+- The flag shows once the destination is the next thing on the route. When the last turn is
+  close to the destination, it is there for a few seconds only.
 - Android Auto gives no arrival time, so the box shows arrow and distance only there.
 - On other software versions `hud_navigation=1` shows the street name only, and the box is
   left out.

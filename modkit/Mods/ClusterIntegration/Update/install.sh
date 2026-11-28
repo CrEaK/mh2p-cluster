@@ -1214,7 +1214,7 @@ fi
 # The phone's next turn in Audi's own cockpit box (the picture next to the
 # right dial) and on the head-up display, trial, Audi software P2711 and P2873
 # (the two builds of the navigation program the hook knows; P2873 was read from
-# a dump on 2026-11-27 and has not run on a car yet).
+# a dump on 2026-11-27 and first ran on a car, an S6 C8, on 2026-11-28).
 # Mods/ClusterIntegration/nav_box.txt installs the navigation hook (dog.so and
 # one more dependency in the navigation's libwatchdog.so, see
 # navhook/navhook.sh) and the three switches the Audi JAR's nav/HudTurnFeed and

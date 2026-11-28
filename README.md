@@ -6,6 +6,10 @@ Puts the phone's own navigation map into the Audi virtual cockpit, in place of t
 
 *Google Maps through CarPlay in an Audi A6 C8.*
 
+| ![The CarPlay map between the round dials of an S6 C8](docs/img/cockpit-s6-sport.jpg) | ![The CarPlay map in the Performance layout of an S6 C8](docs/img/cockpit-s6-performance.jpg) |
+|---|---|
+| *Between the round dials (S6 C8, layout Sport).* | *In the layout Performance.* |
+
 > **Status: beta.** For MMI software `MH2p_…_P2711` and `MH2p_…_P2873`. Use at your own risk.
 >
 > **Download:** [Releases](https://github.com/CrEaK/mh2p-cluster/releases) · **Guide:** [English](docs/carplay-cockpit/GUIDE-EN.md) · [Deutsch](docs/carplay-cockpit/ANLEITUNG.md) · **Questions and reports:** [Issues](https://github.com/CrEaK/mh2p-cluster/issues)
@@ -29,6 +33,10 @@ Optional, off until you switch it on in `settings.txt` (new in beta 5, software 
 - **Arrow and distance on the head-up display.**
 - **Audi's picture with the flag** for the last 200 m before the destination.
 
+| ![The phone's next turn in Audi's box next to the right dial](docs/img/cockpit-s6-turn-box.jpg) | ![Arrow, distance and street on the head-up display](docs/img/hud-s6-arrow.jpg) |
+|---|---|
+| *The phone's next turn in Audi's box, in a cockpit tab without the map.* | *Arrow, distance and street on the head-up display.* |
+
 Also new in beta 5:
 
 - **One settings file** on the card, `settings.txt`, in place of single switch files. Every value is explained in the file.
@@ -46,7 +54,7 @@ What people have reported so far. A tick means the map shows in the cockpit and 
 | A6 C8 | P2711 | not reported | ✓ | ImSundee |
 | A6 C8 2020 | `MH2p_AS_AUG35_P2873` | ✓ wireless and by cable, all three layouts | not reported | brian06100227 |
 | A6 C8 | `MH2p_ER_AUG35_P2873` | not reported | ✓, the picture smears at times ([#4](https://github.com/CrEaK/mh2p-cluster/issues/4)) | Lucain872 |
-| S6 C8, head-up display | `MH2p_ER_AUG35_P2873` | ✓ | not reported | tester-02 |
+| S6 C8, head-up display | `MH2p_ER_AUG35_P2873` | ✓ wireless, with the turn box and the head-up display arrow | not reported | tester-02 |
 | e-tron 55, 2020 (UK, right-hand drive) | `MH2p_ER_AUG35_P2711` | ✓ wireless | ✓ | ap-hyperbole |
 | e-tron 2019 | `MH2p_AS_AUG35_P2711` | ✓ | not reported | holyglory0215 |
 | e-tron 2020 | not stated | ✓ wireless, cards sit a little towards the middle ([#8](https://github.com/CrEaK/mh2p-cluster/issues/8)) | not reported | CrociStrike030 |
@@ -57,7 +65,7 @@ What people have reported so far. A tick means the map shows in the cockpit and 
 
 Known not to work: a unit where another patch replaced the MMI's start program, so the SD ModKit cannot set up its part that runs at every boot ([#9](https://github.com/CrEaK/mh2p-cluster/issues/9)).
 
-The optional parts have run on fewer cars: the turn box and the flag on the development A6 (P2711), the head-up display arrow on Alex1907's Q8 (P2711). On P2873 they are built from a dump of that software and have not been confirmed on a car yet.
+The optional parts have run on fewer cars: the turn box and the flag on the development A6 (P2711), the head-up display arrow on Alex1907's Q8 (P2711), and box, arrow and flag together on tester-02's S6 (P2873).
 
 **Your car is not in the list?** If it works, or does not, please open an [issue](https://github.com/CrEaK/mh2p-cluster/issues) with car, model year, MMI software version and phone, and it goes into this table. On other software versions than P2711 and P2873 CarPlay keeps working, but the cockpit keeps the Audi map: each version has to be checked against its own files first. If you want to help with yours, contact me through an issue.
 

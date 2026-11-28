@@ -97,8 +97,9 @@ Für die Software `P2711` und `P2873`. Aus, bis du es einschaltest:
   danach anders als vorher: die Zeilen wieder auf `0` stellen und die Karte noch einmal
   einstecken, dann ist der Haken wieder draußen.
 - Bisher getestet: Kasten und Flagge in einem A6 C8 mit P2711, der Pfeil im Head-up-Display in
-  einem Q8 mit P2711. Auf P2873 ist es noch in keinem Auto bestätigt; bitte melden, wie es
-  läuft.
+  einem Q8 mit P2711 sowie Kasten, Pfeil und Flagge in einem S6 C8 mit P2873.
+- Die Flagge kommt, sobald das Ziel das Nächste auf der Route ist. Liegt die letzte Abbiegung
+  kurz vor dem Ziel, steht sie nur ein paar Sekunden.
 - Android Auto liefert keine Ankunftszeit, der Kasten zeigt dort nur Pfeil und Entfernung.
 - Auf anderen Softwareversionen zeigt `hud_navigation=1` nur den Straßennamen, und der Kasten
   bleibt weg.
