@@ -35,7 +35,7 @@ Optional, off until you switch it on in `settings.txt` (new in beta 5, software 
 
 | ![The phone's next turn in Audi's box next to the right dial](docs/img/cockpit-s6-turn-box.jpg) | ![Arrow, distance and street on the head-up display](docs/img/hud-s6-arrow.jpg) |
 |---|---|
-| *The phone's next turn in Audi's box, in a cockpit tab without the map.* | *Arrow, distance and street on the head-up display.* |
+| *Audi's box with the phone's data: arrival time and distance to go, below them the next turn.* | *Arrow, distance and street on the head-up display.* |
 
 Also new in beta 5:
 
