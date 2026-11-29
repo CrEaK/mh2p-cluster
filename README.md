@@ -27,11 +27,13 @@ This project is built on [fifthBro/mh2p-cluster](https://github.com/fifthBro/mh2
 - The Audi zoom scale and the traffic and satellite logos are hidden over the phone's map.
 - LawPaul's NavCompassIgnore is included, so the cockpit does not switch to the compass when a route starts.
 
-Optional, off until you switch it on in `settings.txt` (new in beta 5, software P2711 and P2873):
+New in beta 5, on software P2711 and P2873, and on without any setting:
 
-- **The phone's next turn in Audi's own box** next to the right dial (arrow, distance, street, arrival time), also in the cockpit tabs that show no map. With CarPlay and with Android Auto.
+- **The phone's next turn in Audi's own box** next to the right dial (arrow, distance, street, arrival time), in the cockpit tabs that show no map. While the cockpit shows the phone's map the box makes way, the iPhone draws its own turn card there. With CarPlay and with Android Auto.
 - **Arrow and distance on the head-up display.**
 - **Audi's picture with the flag** for the last 200 m before the destination.
+
+Each of them can be turned off in `settings.txt`, see [Options](#options).
 
 | ![The phone's next turn in Audi's box next to the right dial](docs/img/cockpit-s6-turn-box.jpg) | ![Arrow, distance and street on the head-up display](docs/img/hud-s6-arrow.jpg) |
 |---|---|
@@ -65,7 +67,7 @@ What people have reported so far. A tick means the map shows in the cockpit and 
 
 Known not to work: a unit where another patch replaced the MMI's start program, so the SD ModKit cannot set up its part that runs at every boot ([#9](https://github.com/CrEaK/mh2p-cluster/issues/9)).
 
-The optional parts have run on fewer cars: the turn box and the flag on the development A6 (P2711), the head-up display arrow on Alex1907's Q8 (P2711), and box, arrow and flag together on tester-02's S6 (P2873).
+The turn box, the head-up display arrow and the flag have run on fewer cars: the turn box and the flag on the development A6 (P2711), the head-up display arrow on Alex1907's Q8 (P2711), and box, arrow and flag together on tester-02's S6 (P2873).
 
 **Your car is not in the list?** If it works, or does not, please open an [issue](https://github.com/CrEaK/mh2p-cluster/issues) with car, model year, MMI software version and phone, and it goes into this table. On other software versions than P2711 and P2873 CarPlay keeps working, but the cockpit keeps the Audi map: each version has to be checked against its own files first. If you want to help with yours, contact me through an issue.
 
@@ -79,32 +81,32 @@ Short version; the [guide](docs/carplay-cockpit/GUIDE-EN.md) has every step ([De
 4. Connect the phone and start a route.
 5. **Keep the card.** It holds the backups that are needed to uninstall.
 
-The map works without any setting. For the turn box, the head-up display or other changes, see Options.
+Everything works without any setting: the map, and on P2711 and P2873 the turn box, the head-up display arrow and the flag. To turn a part off or change it, see Options.
 
 To update, unzip the new version over the same card and insert it again.
 
 ## Options
 
-One file sets everything: copy `Mods/ClusterIntegration/settings.example.txt` on the card to `settings.txt`, remove the `#` in front of a line, set the value, and insert the card again. The file explains every value. The ones most people need:
+Nothing has to be set. To change something, one file does it: copy `Mods/ClusterIntegration/settings.example.txt` on the card to `settings.txt`, remove the `#` in front of a line, set the value, and insert the card again. The file explains every value. The ones most people need:
 
 | Line in `settings.txt` | What it does |
 |---|---|
 | `carplay_map=1` | The CarPlay map in the cockpit. On without the file; `0` turns it off. |
-| `turn_box=1` | The phone's next turn in Audi's box next to the right dial (P2711, P2873). |
-| `turn_box_on_map=0` | The box makes way while the cockpit shows the phone's map and stays in the other tabs. `1` shows it everywhere. |
-| `hud_navigation=1` | Arrow and distance on the head-up display (P2711, P2873). |
-| `destination_flag=1` | Audi's picture with the flag near the destination. |
+| `turn_box=0` | Turns off the phone's next turn in Audi's box next to the right dial (on by default on P2711 and P2873). |
+| `turn_box_on_map=1` | Shows the box in every cockpit tab. By default it makes way while the cockpit shows the phone's map and stays in the other tabs. |
+| `hud_navigation=0` | Turns off arrow and distance on the head-up display (on by default on P2711 and P2873). |
+| `destination_flag=0` | Turns off Audi's picture with the flag near the destination. |
 | `map_turn_card=0`, `map_arrival_line=0` | Leave the cockpit map free of the iPhone's own turn card and arrival line, useful with the box. |
 | `map_area_large=…`, `map_area_small=…` | Fit the picture when your cockpit hides part of the iPhone's cards. |
 
 An update does not overwrite your `settings.txt`. The single files of earlier versions (`enable_carplay_altscreen.txt`, `altscreen_conf.txt`) keep working. Every setting and file: [docs/options.md](docs/options.md).
 
-The turn box and the head-up display arrow put a small hook into Audi's navigation program. If the Audi navigation does not behave as before, set the lines back to `0` and insert the card again.
+The turn box, the head-up display arrow and the flag put a small hook into Audi's navigation program. If the Audi navigation does not behave as before, set `turn_box=0`, `hud_navigation=0` and `destination_flag=0` and insert the card again: that takes the hook out, and the map stays.
 
 ## Remove
 
 - **Only the CarPlay map:** `carplay_map=0` in `settings.txt`, insert the card again.
-- **Only the turn box or the head-up display:** set their lines to `0` (or take them out), insert the card again.
+- **Only the turn box, the head-up display or the flag:** set `turn_box=0`, `hud_navigation=0` or `destination_flag=0` in `settings.txt`, insert the card again.
 - **Everything:** create an empty file `uninstall.txt` in `Mods/ClusterIntegration` and insert the card again. NavCompassIgnore stays; an `uninstall.txt` in `Mods/NavCompassIgnore` removes it too.
 
 ## Reporting a problem

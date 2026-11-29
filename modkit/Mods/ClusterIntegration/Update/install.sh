@@ -51,21 +51,23 @@
 #     carplay_turns.txt   trial, with enable_carplay_altscreen.txt: load the
 #                         turn-by-turn hook next to the map hook (wireless
 #                         CarPlay), so CarPlay turn data reaches the JAR
-#     hud_arrows.txt      trial: the phone's next turn on the head-up display
+#     hud_arrows.txt      the phone's next turn on the head-up display
 #                         (hud-feed.log in the ModKit log folder says what the
 #                         car answered); "2" in the file adds side streets.
 #                         On Audi P2711 and P2873 it installs the navigation
-#                         hook as well (the arrow needs it), without the box
-#                         in the cockpit unless nav_box.txt is there too
-#     nav_box.txt         trial, Audi P2711 and P2873: the phone's next turn in
+#                         hook as well (the arrow needs it) and is on without
+#                         the file; elsewhere the file turns on the street name
+#     nav_box.txt         Audi P2711 and P2873: the phone's next turn in
 #                         Audi's own cockpit box (hook in the navigation
-#                         process, see navhook/navhook.sh)
-#     nav_box_tabs.txt    trial, with nav_box.txt: no box while the cockpit
-#                         shows the phone's map (CarPlay draws its own turn
-#                         there), the box in the other tabs
-#     nav_flag.txt        trial, with nav_box.txt or hud_arrows.txt on Audi
-#                         P2711 and P2873: Audi's picture with the flag in
-#                         place of the arrow for the last 200 m
+#                         process, see navhook/navhook.sh). On without the
+#                         file there since beta 5; turn_box=0 turns it off
+#     nav_box_tabs.txt    file of the test packages, no longer read: no box
+#                         while the cockpit shows the phone's map is the
+#                         default, turn_box_on_map=1 puts it in every tab
+#     nav_flag.txt        Audi P2711 and P2873: Audi's picture with the flag
+#                         in place of the arrow for the last 200 m. On
+#                         without the file there; destination_flag=0 turns
+#                         it off
 #     uninstall.txt       ModKit convention: run uninstall.sh instead
 # - Copies JAR, cluster, gal_cluster.so, dio_cluster.so to their target dirs.
 # - On Audi also installs Update/audi/ClusterIntegration_StorageMountHandler_
@@ -260,11 +262,12 @@ esac
 # earlier version keeps working. The files that start an action and are no
 # setting stay files: uninstall.txt, force_install.txt, diag.txt.
 #   carplay_map=0|1         enable_carplay_altscreen.txt
-#   turn_box=0|1            nav_box.txt
-#   turn_box_on_map=0|1     0 is what nav_box_tabs.txt does: no box while the
-#                           cockpit shows the phone's map
-#   hud_navigation=0|1|2    hud_arrows.txt (2 = side streets too)
-#   destination_flag=0|1    nav_flag.txt
+#   turn_box=0|1            nav_box.txt; on by default on Audi P2711 and P2873
+#   turn_box_on_map=0|1     0, the default: no box while the cockpit shows the
+#                           phone's map (nav_box_tabs.txt of the test packages)
+#   hud_navigation=0|1|2    hud_arrows.txt (2 = side streets too); 1 by default
+#                           on Audi P2711 and P2873
+#   destination_flag=0|1    nav_flag.txt; on by default on Audi P2711 and P2873
 #   carplay_turns=0|1       carplay_turns.txt; without the key it follows
 #                           turn_box and hud_navigation
 #   cockpit_size=WxH|auto   cockpit_size.txt
@@ -294,8 +297,9 @@ if [[ -f "$SETTINGS_SRC" ]]; then
 else
     print "settings:          no settings.txt on the card, the single files count (settings.example.txt shows the file)"
 fi
-# card_switch KEY FILE: is the switch on? settings.txt decides when it names
-# the key, otherwise the single file on the card.
+# card_switch KEY FILE [DEFAULT]: is the switch on? settings.txt decides when
+# it names the key, otherwise the single file on the card, otherwise DEFAULT
+# (1 = on; off when left out).
 card_switch() {
     typeset v
     eval "v=\${SET_$1:-}"
@@ -303,14 +307,24 @@ card_switch() {
         [[ "$v" != 0 ]]
         return
     fi
-    [[ -e "$MOD_ROOT/$2" ]]
+    [[ -e "$MOD_ROOT/$2" ]] && return 0
+    [[ "${3:-0}" == 1 ]]
 }
+# What is on without a word from the card (since beta 5): on Audi software
+# P2711 and P2873, the two the navigation hook knows, the phone's next turn in
+# Audi's box, on the head-up display, and the flag near the destination. They
+# ran on an A6 C8 and a Q8 (P2711) and an S6 C8 (P2873). Anywhere else they
+# stay off until asked for: there the hook is not installed, and the head-up
+# display's street name alone has not been seen on such a unit. To turn them
+# off: turn_box=0, hud_navigation=0, destination_flag=0 in settings.txt.
+NAV_DEFAULT=0
+[[ "$OEM" == "AU" && ( "$SOFTWARE_VERSION" == 2711 || "$SOFTWARE_VERSION" == 2873 ) ]] && NAV_DEFAULT=1
 WANT_MAP=0;   card_switch carplay_map enable_carplay_altscreen.txt && WANT_MAP=1
-WANT_BOX=0;   card_switch turn_box nav_box.txt && WANT_BOX=1
-WANT_FLAG=0;  card_switch destination_flag nav_flag.txt && WANT_FLAG=1
+WANT_BOX=0;   card_switch turn_box nav_box.txt $NAV_DEFAULT && WANT_BOX=1
+WANT_FLAG=0;  card_switch destination_flag nav_flag.txt $NAV_DEFAULT && WANT_FLAG=1
 WANT_DLOG=0;  card_switch daemon_log daemon_log.txt && WANT_DLOG=1
 # head-up display: 0 off, 1 arrow, distance and road, 2 side streets too
-WANT_HUD=0
+WANT_HUD=$NAV_DEFAULT
 if [[ -n "${SET_hud_navigation:-}" ]]; then
     WANT_HUD=$SET_hud_navigation
 elif [[ -f "$MOD_ROOT/hud_arrows.txt" ]]; then
@@ -319,13 +333,13 @@ elif [[ -f "$MOD_ROOT/hud_arrows.txt" ]]; then
     read HUD_FIRST < "$MOD_ROOT/hud_arrows.txt"
     case "$HUD_FIRST" in 2*) WANT_HUD=2 ;; esac
 fi
-# the box makes way for the phone's map: turn_box_on_map=0, or nav_box_tabs.txt
-WANT_TABS=0
+# The box makes way for the phone's map unless told otherwise: the iPhone
+# draws its own turn card there. turn_box_on_map=1 keeps the box in every tab.
+WANT_TABS=1
 if [[ -n "${SET_turn_box_on_map:-}" ]]; then
-    [[ "$SET_turn_box_on_map" == 0 ]] && WANT_TABS=1
-elif [[ -e "$MOD_ROOT/nav_box_tabs.txt" ]]; then
-    WANT_TABS=1
+    [[ "$SET_turn_box_on_map" == 0 ]] || WANT_TABS=0
 fi
+print "settings:          in effect: turn_box=$WANT_BOX turn_box_on_map=$((1 - WANT_TABS)) hud_navigation=$WANT_HUD destination_flag=$WANT_FLAG (on by default on Audi P2711 and P2873: $NAV_DEFAULT)"
 # CarPlay's turn data: asked for by name, or because the box or the head-up
 # display would have nothing to show with CarPlay without it
 WANT_TURNS=0; TURNS_ASKED=0
@@ -1277,10 +1291,10 @@ if [[ -f "$MOD_PATH/navhook/navhook.sh" ]]; then
         print "nav box tabs:      ON (trial; no box while the cockpit shows the phone's map, the box in the other tabs)"
     else
         [[ -f "$CLUSTER_DIR/komo_tab" ]] && rm -f "$CLUSTER_DIR/komo_tab" && print "nav box tabs:      removed $CLUSTER_DIR/komo_tab" && note "remove $CLUSTER_DIR/komo_tab"
-        if [[ $WANT_TABS -eq 1 ]]; then
+        if [[ $WANT_TABS -eq 1 && -n "${SET_turn_box_on_map:-}" ]]; then
             print "nav box tabs:      ignored (turn_box_on_map=0 needs the box in the cockpit, see the nav box line above)"
         elif [[ $NAVBOX_ON -eq 1 ]]; then
-            print "nav box tabs:      OFF (trial; the box stays over the phone's map, turn_box_on_map=0 in settings.txt makes it give way)"
+            print "nav box tabs:      OFF (turn_box_on_map=1: the box stays over the phone's map)"
         fi
     fi
     if [[ $WANT_FLAG -eq 1 && $NAVHOOK_ON -eq 1 ]]; then

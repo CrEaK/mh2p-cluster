@@ -5,9 +5,9 @@
 # insert the card again. The installer applies the difference.
 #
 #   - One key=value per line. '#' starts a comment, also behind a value.
-#   - A line that stays commented out changes nothing: the mod then does what
-#     it did before (its default, or what a single file on the card such as
-#     enable_carplay_altscreen.txt or nav_box.txt says).
+#   - A line that stays commented out changes nothing: the mod then uses its
+#     default, which is the value the commented line shows. (A single file
+#     from an earlier version, such as hud_arrows.txt, still counts too.)
 #   - A line in settings.txt wins over the single file of the same meaning.
 #   - The installer's log (Logs/ClusterIntegration.log on the card) lists what
 #     it read from this file, and any line it could not use.
@@ -29,19 +29,23 @@
 #carplay_map=1
 
 # The phone's next turn in Audi's own box next to the right dial: arrow,
-# distance, street, arrival time. Software P2711 and P2873 only.
+# distance, street, arrival time. Software P2711 and P2873 only, and on
+# there without this line.
 #   1 = box on
 #   0 = box off
 #turn_box=1
 
-# Where the box shows. Only with turn_box=1.
+# Where the box shows. Only with the box on.
 #   0 = the box makes way while the cockpit shows the phone's map (the iPhone
-#       draws its own turn card there) and is there in the other cockpit tabs
+#       draws its own turn card there) and is there in the other cockpit
+#       tabs. This is what you get without this line.
 #   1 = the box shows in every tab, also over the phone's map
 #turn_box_on_map=0
 
-# The phone's next turn on the head-up display. With arrow and distance on
-# software P2711 and P2873; on other versions the street name only.
+# The phone's next turn on the head-up display. On software P2711 and P2873
+# with arrow and distance, and on there without this line (a car without a
+# head-up display simply shows nothing). On other versions off; 1 gives the
+# street name only there.
 #   0 = off
 #   1 = arrow, distance and street
 #   2 = the same, and the arrow picture also shows the other roads of the
@@ -49,10 +53,15 @@
 #hud_navigation=1
 
 # Audi's picture with the flag for the last 200 m before the destination, in
-# the box and on the head-up display. Needs turn_box=1 or hud_navigation=1.
+# the box and on the head-up display. Software P2711 and P2873, on there
+# without this line; needs the box or the head-up display.
 #   1 = flag near the destination
 #   0 = the arrow stays until the end
 #destination_flag=1
+
+# Box, head-up display and flag put a small hook into Audi's navigation
+# program. With all three lines at 0 the hook is taken out again and the
+# navigation program is the car's own file, byte for byte.
 
 # CarPlay's turn data for the box and the head-up display. The installer turns
 # it on by itself as soon as turn_box or hud_navigation is on; set it only to
@@ -72,8 +81,9 @@
 #   map_arrival_line:  1 = the iPhone's line with arrival time and distance,
 #                      0 = no line
 #   map_speed_limit:   1 = ask the iPhone for its speed limit sign, 0 = do not
-# With turn_box=1 the turn and the arrival time are in Audi's box already;
-# map_turn_card=0 and map_arrival_line=0 then leave the map free.
+# With turn_box_on_map=1 the turn and the arrival time are in Audi's box over
+# the map already; map_turn_card=0 and map_arrival_line=0 then leave the map
+# free.
 #map_turn_card=1
 #map_arrival_line=1
 #map_speed_limit=1

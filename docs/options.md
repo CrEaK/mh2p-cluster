@@ -8,7 +8,8 @@ Everything is set on the card, in `Mods/ClusterIntegration/` next to the folder 
 
 Copy `settings.example.txt` to `settings.txt`, remove the `#` in front of a line, set the value. The example file explains every value. One `key=value` per line, `#` starts a comment.
 
-- A line in `settings.txt` decides. For anything it does not name, the mod does what it did before: its default, or what one of the single files below says. A card set up for an earlier version keeps working.
+- A line in `settings.txt` decides. For anything it does not name, the mod uses its default, or what one of the single files below says. A card set up for an earlier version keeps working.
+- On Audi software P2711 and P2873 the turn box, the head-up display arrow and the flag are on by default since beta 5, with the box only in the cockpit tabs that do not show the phone's map. The installer's log says what is in effect (`settings: in effect: ...`).
 - An update does not overwrite your `settings.txt`.
 - The installer's log lists what it read and names every line it could not use.
 
@@ -17,10 +18,10 @@ Copy `settings.example.txt` to `settings.txt`, remove the `#` in front of a line
 | Key | Values | What it does |
 |---|---|---|
 | `carplay_map` | `1` on, `0` off | CarPlay map in the cockpit (the iPhone's instrument-cluster video). On in the package. |
-| `turn_box` | `1` on, `0` off | Optional, P2711 and P2873: the phone's next turn in Audi's own cockpit box. Installs a hook in the navigation process. |
-| `turn_box_on_map` | `0`, `1` | With `turn_box`: `0` = the box makes way while the cockpit shows the phone's map (CarPlay or Android Auto) and is there in the other tabs, `1` = the box in every tab. |
-| `hud_navigation` | `0`, `1`, `2` | Optional: the phone's next turn on the head-up display. On P2711 and P2873 with arrow and distance (same hook as the box), elsewhere the street name only. `2` also hands on the other roads of the junction, which Audi draws as short stubs around the arrow (untested on a car). |
-| `destination_flag` | `1` on, `0` off | Optional, with `turn_box` or `hud_navigation` on P2711 and P2873: Audi's picture with the flag for the last 200 m. |
+| `turn_box` | `1` on, `0` off | P2711 and P2873, on by default there: the phone's next turn in Audi's own cockpit box. Installs a hook in the navigation process. |
+| `turn_box_on_map` | `0` (default), `1` | With `turn_box`: `0` = the box makes way while the cockpit shows the phone's map (CarPlay or Android Auto) and is there in the other tabs, `1` = the box in every tab. |
+| `hud_navigation` | `0`, `1`, `2` | The phone's next turn on the head-up display. On P2711 and P2873 with arrow and distance (same hook as the box) and `1` by default; elsewhere off by default, and `1` gives the street name only. `2` also hands on the other roads of the junction, which Audi draws as short stubs around the arrow (untested on a car). |
+| `destination_flag` | `1` on, `0` off | With `turn_box` or `hud_navigation` on P2711 and P2873, on by default there: Audi's picture with the flag for the last 200 m. |
 | `carplay_turns` | `1`, `0` | CarPlay's turn data for the box and the head-up display. Comes by itself with `turn_box` or `hud_navigation`; the key only overrules that. |
 | `cockpit_size` | `1920x722`, `auto` | A fixed size for cars where the picture ends too early (Q3 with the Virtual Cockpit Plus). |
 | `daemon_log` | `1` on, `0` off | The cluster daemon writes a detailed log (`cluster_daemon.log`). |
@@ -62,14 +63,14 @@ These stay files of their own; they are no setting.
 
 ## The single files from before
 
-They keep working wherever `settings.txt` does not name the same thing. Most are empty files whose name is the switch; a file that is gone takes its part out again.
+They keep working wherever `settings.txt` does not name the same thing. Most are empty files whose name is the switch. For what is on by default (the CarPlay map in the package; turn box, head-up display and flag on P2711 and P2873) taking the file away turns nothing off: set the line in `settings.txt` to `0`.
 
 | File | Same as | Since |
 |---|---|---|
 | `enable_carplay_altscreen.txt` (in the package) | `carplay_map=1` | beta 1 |
 | `altscreen_conf.txt` (template `altscreen_conf.example.txt`) | the `map_` and `zoom_` keys, under the hook's own names (`large`, `small`, `sport_large`, `sport_small`, `phys`, `turncard`, `eta`, `speedlimit`, `ports`, `keyframe_ms`, `zoom_...`). A file without any setting removes the installed settings. | beta 2 |
 | `nav_box.txt` | `turn_box=1` | beta 5 |
-| `nav_box_tabs.txt` | `turn_box_on_map=0` | beta 5 |
+| `nav_box_tabs.txt` | `turn_box_on_map=0`. A file of the test packages; the release no longer reads it, because that is the default. | test packages |
 | `hud_arrows.txt` (a `2` as the first character: with the junction's other roads) | `hud_navigation=1` or `2` | beta 5 |
 | `nav_flag.txt` | `destination_flag=1` | beta 5 |
 | `carplay_turns.txt` | `carplay_turns=1` | beta 5 |

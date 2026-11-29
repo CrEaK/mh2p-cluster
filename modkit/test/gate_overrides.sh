@@ -70,6 +70,9 @@ res("altscreen: config mirror.mode = fill capture=h264, rest of mirror kept", ne
 g=dict(old["config"]["gal_h264"]); g.update({"codecRes":1080,"mode":"fill","panY":0.0})
 res("altscreen: gal_h264 = shipped + Audi defaults, carConfig untouched", new["config"]["gal_h264"]==g and new["carConfig"]==old["carConfig"])
 PY
+[[ -f $AC/carplay_turns ]] && echo "$out" | grep -q 'carplay turns:     ON' && res "carplay turns: on by default on P2711, with the box and the head-up display" PASS || res "carplay turns: on by default on P2711" FAIL
+# the tests below are about the map alone: box, head-up display and flag off
+printf 'turn_box=0\nhud_navigation=0\ndestination_flag=0\n' > "$SCR/fakesd/Mods/ClusterIntegration/settings.txt"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1
 printf '#!/bin/sh\necho "PRELOAD=$LD_PRELOAD"\n' > /mnt/app/eso/bin/apps/dio_manager.real; chmod 755 /mnt/app/eso/bin/apps/dio_manager.real
 mkdir -p /mnt/ota/modkit; : > /mnt/ota/modkit/modkit_persist.sh   # a unit where the ModKit set up its start at boot
 mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so$" && res "altscreen: wrapper preloads altscreen.so" PASS || res "altscreen: wrapper preloads altscreen.so" FAIL
@@ -96,6 +99,7 @@ mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null | grep -q "PRELOAD=$AC/altscr
 mv $AC/dio_cluster.so $AC/dio_cluster.so.away; mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so$" && res "carplay turns: map hook alone when dio_cluster.so is missing" PASS || res "carplay turns: missing dio_cluster.so" FAIL; mv $AC/dio_cluster.so.away $AC/dio_cluster.so
 rm -f "$SCR/fakesd/Mods/ClusterIntegration/carplay_turns.txt"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
 [[ ! -f $AC/carplay_turns ]] && echo "$out" | grep -q "carplay turns:     removed $AC/carplay_turns" && mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so$" && res "carplay turns: marker removed with the file, wrapper back to the map hook" PASS || res "carplay turns: marker removed" FAIL
+rm -f "$SCR/fakesd/Mods/ClusterIntegration/settings.txt"   # from here on without a settings file again
 echo "=== altscreen_conf.txt: tuning file from the card ==="
 ACF=$AC/altscreen.conf; ACS="$SCR/fakesd/Mods/ClusterIntegration/altscreen_conf.txt"
 printf '# Performance view\r\nlarge=500,155,940,370  # less high\r\nphys=384,144\r\nurl=maps:/car\r\nsmall=1,2,x,4\r\nPATH=/evil\r\nsport_small=54,155,480,370\r\nzoom_max=12\r\nzoom_per_view=0\r\n' > "$ACS"

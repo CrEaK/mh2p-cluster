@@ -37,6 +37,19 @@ setup() { # $1 release  $2 lsd.jar: none|aa|aa+sm  $3 jxe: none|aa|aa+sm  $4 mar
 }
 STUB=/mnt/app/eso/hmi/lsd/jars/ClusterIntegration_StorageMountHandler_stub.jar
 run() { "$M" "$MOD_PATH/install.sh" 2>&1; }
+# The box, the head-up display and the flag are on by default on Audi P2711 and
+# P2873. frun keeps the tests of the single files meaningful: it writes a
+# settings.txt that says 0 for every switch whose file is not on the card
+# (nav_box_tabs.txt stands for turn_box_on_map=0), then runs the installer.
+frun() {
+  local d="$SCR/fakesd/Mods/ClusterIntegration"
+  { [[ -e "$d/nav_box.txt" ]] || echo turn_box=0
+    [[ -e "$d/hud_arrows.txt" ]] || echo hud_navigation=0
+    [[ -e "$d/nav_flag.txt" ]] || echo destination_flag=0
+    if [[ -e "$d/nav_box_tabs.txt" ]]; then echo turn_box_on_map=0; else echo turn_box_on_map=1; fi
+  } > "$d/settings.txt"
+  run
+}
 echo "##### toolset $TS"
 echo "=== A: Audi, lsd.jar has AA but not SM, jxe has AA only"
 setup MH2p_ER_AUG35_P2873 aa aa "diag.txt"; out=$(run); rc=$?
@@ -152,21 +165,21 @@ printf '1920x722\n' > "$SCR/fakesd/Mods/ClusterIntegration/cockpit_size.txt"; ru
 [[ ! -f $DS ]] && res "I uninstall removes daemon_size without a manifest" PASS || res "I uninstall removes daemon_size" FAIL
 rm -f "$SCR/fakesd/Mods/ClusterIntegration/cockpit_size.txt"
 HF=/mnt/app/eso/bin/apps/cluster/hud_feed
-out=$(run)
+out=$(frun)
 echo "$out" | grep -q 'hud arrows:        OFF (trial; hud_navigation=1 in settings.txt' && [[ ! -f $HF ]] && res "I no hud_arrows.txt: head-up trial off" PASS || res "I no hud_arrows.txt" FAIL
-: > "$SCR/fakesd/Mods/ClusterIntegration/hud_arrows.txt"; out=$(run)
+: > "$SCR/fakesd/Mods/ClusterIntegration/hud_arrows.txt"; out=$(frun)
 [[ "$(cat $HF 2>/dev/null)" == 1 ]] && echo "$out" | grep -q 'hud arrows:        ON, level 1' && res "I empty hud_arrows.txt installs hud_feed with level 1" PASS || { res "I hud_arrows.txt installs hud_feed" FAIL; cat $HF; }
 grep -q "add $HF" "$MOD_PATH/Backup/manifest.txt" && res "I hud_feed recorded as add" PASS || res "I hud_feed recorded as add" FAIL
-out=$(run); echo "$out" | grep -q "skip identical:    $HF" && res "I unchanged hud level is not rewritten" PASS || res "I unchanged hud level" FAIL
-printf '2\r\nside streets too\n' > "$SCR/fakesd/Mods/ClusterIntegration/hud_arrows.txt"; out=$(run)
+out=$(frun); echo "$out" | grep -q "skip identical:    $HF" && res "I unchanged hud level is not rewritten" PASS || res "I unchanged hud level" FAIL
+printf '2\r\nside streets too\n' > "$SCR/fakesd/Mods/ClusterIntegration/hud_arrows.txt"; out=$(frun)
 [[ "$(cat $HF 2>/dev/null)" == 2 ]] && echo "$out" | grep -q 'hud arrows:        ON, level 2' && res "I hud_arrows.txt starting with 2 sets level 2 (CR ignored)" PASS || { res "I hud level 2" FAIL; cat $HF; }
-printf 'yes; rm -rf /\n' > "$SCR/fakesd/Mods/ClusterIntegration/hud_arrows.txt"; out=$(run)
+printf 'yes; rm -rf /\n' > "$SCR/fakesd/Mods/ClusterIntegration/hud_arrows.txt"; out=$(frun)
 [[ "$(cat $HF 2>/dev/null)" == 1 ]] && res "I any other hud_arrows.txt content means level 1" PASS || { res "I hud level from other content" FAIL; cat $HF; }
-rm -f "$SCR/fakesd/Mods/ClusterIntegration/hud_arrows.txt"; out=$(run)
+rm -f "$SCR/fakesd/Mods/ClusterIntegration/hud_arrows.txt"; out=$(frun)
 [[ ! -f $HF ]] && echo "$out" | grep -q "hud arrows:        OFF (removed $HF)" && res "I hud_feed removed when hud_arrows.txt is gone" PASS || res "I hud_feed removed" FAIL
-: > "$SCR/fakesd/Mods/ClusterIntegration/hud_arrows.txt"; run >/dev/null; rm -f "$MOD_PATH/Backup/manifest.txt"; "$M" "$MOD_PATH/uninstall.sh" >/dev/null 2>&1
+: > "$SCR/fakesd/Mods/ClusterIntegration/hud_arrows.txt"; frun >/dev/null; rm -f "$MOD_PATH/Backup/manifest.txt"; "$M" "$MOD_PATH/uninstall.sh" >/dev/null 2>&1
 [[ ! -f $HF ]] && res "I uninstall removes hud_feed without a manifest" PASS || res "I uninstall removes hud_feed" FAIL
-rm -f "$SCR/fakesd/Mods/ClusterIntegration/hud_arrows.txt"
+rm -f "$SCR/fakesd/Mods/ClusterIntegration/hud_arrows.txt" "$SCR/fakesd/Mods/ClusterIntegration/settings.txt"
 rm -rf /mnt/app /fs /ifs "$SCR/jarsrc" /tmp/gal_preload.log
 echo "=== J: review fixes (stub kept without audi/, weak comparator + mtime)"
 setup MH2p_ER_AUG35_P2873 aa aa ""; run >/dev/null; [[ -f $STUB ]] || res "J precondition stub installed" FAIL
@@ -239,86 +252,97 @@ standin() { printf '#!/bin/sh\nexec %s %s/src/navhook/add_needed.py "$@"\n' "$PY
 broken() { printf '#!/bin/sh\nexit 126\n' > "$MOD_PATH/navhook/addneeded"; }
 needs() { "$PY" "$RABS/src/navhook/add_needed.py" check $NV/libwatchdog.so dog.so >/dev/null 2>&1; }
 noswitch() { [[ ! -f $AC/komo_feed && ! -f $AC/komo_show && ! -f $AC/komo_hook ]]; }
-navsetup MH2p_ER_AUG35_P2711 4 47516812; out=$(run)
+navsetup MH2p_ER_AUG35_P2711 4 47516812; out=$(frun)
 echo "$out" | grep -q 'nav box:           OFF (trial, Audi P2711 and P2873; turn_box=1 in settings.txt' && cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so ]] && noswitch && res "Q no nav_box.txt: off, navigation untouched" PASS || res "Q no nav_box.txt" FAIL
-touch "$NB"; out=$(run)
+touch "$NB"; out=$(frun)
 echo "$out" | grep -q 'nav box:           skipped (the helper navhook/addneeded does not run on this unit; nothing changed)' && cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so && ! -f $NV/libwatchdog.so.orig ]] && noswitch && res "Q the unit's helper does not run here: skipped, nothing changed" PASS || { res "Q helper does not run" FAIL; echo "$out" | grep 'nav box'; }
-standin; out=$(run)
+standin; out=$(frun)
 echo "$out" | grep -q 'nav box:           ON (trial' && needs && cmp -s "$MOD_PATH/navhook/dog.so" $NV/dog.so && res "Q installed: dog.so in place and named by libwatchdog.so" PASS || { res "Q installed" FAIL; echo "$out" | grep -E 'nav box|ERROR'; }
 cmp -s $NV/libwatchdog.so.orig "$SCR/wd.orig" && cmp -s "$MOD_PATH/Backup/libwatchdog.so.original" "$SCR/wd.orig" && res "Q original kept next to the library and on the card" PASS || res "Q original kept" FAIL
 [[ -f $AC/komo_feed && -f $AC/komo_show && -f $AC/komo_hook ]] && res "Q the three switches are set" PASS || res "Q switches set" FAIL
 grep -q "replace $NV/libwatchdog.so backup=$MOD_PATH/Backup/libwatchdog.so.original" "$MOD_PATH/Backup/manifest.txt" && grep -q "add $NV/dog.so" "$MOD_PATH/Backup/manifest.txt" && grep -q "add $AC/komo_hook" "$MOD_PATH/Backup/manifest.txt" && res "Q recorded in the manifest" PASS || res "Q manifest" FAIL
 [[ "$(ls -l $NV/libwatchdog.so | awk '{print $5}')" == "$(ls -l "$SCR/wd.orig" | awk '{print $5}')" && -x $NV/libwatchdog.so && -x $NV/dog.so ]] && res "Q same size, both readable and executable" PASS || res "Q size and mode" FAIL
 ls /tmp/cluster_addneeded.* /tmp/cluster_watchdog.* $NV/*.new >/dev/null 2>&1 && res "Q no work files left" FAIL || res "Q no work files left" PASS
-cp $NV/libwatchdog.so "$SCR/wd.patched"; out=$(run)
+cp $NV/libwatchdog.so "$SCR/wd.patched"; out=$(frun)
 echo "$out" | grep -q 'nav box:           libwatchdog.so names dog.so already' && echo "$out" | grep -q "skip identical:    $NV/dog.so" && cmp -s $NV/libwatchdog.so "$SCR/wd.patched" && cmp -s $NV/libwatchdog.so.orig "$SCR/wd.orig" && res "Q second run changes nothing" PASS || { res "Q second run" FAIL; echo "$out" | grep -E 'nav box|dog.so'; }
-rm -f "$NB"; out=$(run)
+rm -f "$NB"; out=$(frun)
 cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so && ! -f $NV/libwatchdog.so.orig ]] && noswitch && echo "$out" | grep -q "restore original:  $NV/libwatchdog.so" && res "Q without nav_box.txt: original bytes back, dog.so and switches gone" PASS || { res "Q removed with the file" FAIL; echo "$out" | grep -E 'nav box|restore|dog.so'; }
-touch "$NB"; run >/dev/null; needs || res "Q precondition: installed again" FAIL
+touch "$NB"; frun >/dev/null; needs || res "Q precondition: installed again" FAIL
 rm -f "$MOD_PATH/Backup/manifest.txt"; "$M" "$MOD_PATH/uninstall.sh" >/dev/null 2>&1
 cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so && ! -f $NV/libwatchdog.so.orig ]] && noswitch && res "Q uninstall: original bytes back, dog.so and switches gone (no manifest)" PASS || res "Q uninstall" FAIL
-run >/dev/null; needs || res "Q precondition: installed a third time" FAIL
+frun >/dev/null; needs || res "Q precondition: installed a third time" FAIL
 broken; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1)
 cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so ]] && echo "$out" | grep -q "restore original:  $NV/libwatchdog.so.orig -> $NV/libwatchdog.so" && res "Q uninstall without a working helper: the kept original goes back" PASS || { res "Q uninstall without helper" FAIL; echo "$out" | grep -E 'nav box|restore'; }
-standin; : > "$NB"; run >/dev/null; needs || res "Q precondition: installed a fourth time" FAIL
+standin; : > "$NB"; frun >/dev/null; needs || res "Q precondition: installed a fourth time" FAIL
 broken; rm -f $NV/libwatchdog.so.orig "$MOD_PATH/Backup"/libwatchdog.so.original*; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1)
 needs && cmp -s "$MOD_PATH/navhook/dog.so" $NV/dog.so && noswitch && echo "$out" | grep -q "nav box:           WARN could not take dog.so out of $NV/libwatchdog.so" && res "Q no helper and no copy: dog.so stays with the library that needs it, switches gone" PASS || { res "Q dog.so stays" FAIL; echo "$out" | grep -E 'nav box|restore'; }
 standin; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1)
 cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so ]] && res "Q a later uninstall with a working helper finishes the job" PASS || res "Q later uninstall" FAIL
-navsetup MH2p_ER_AUG35_P2711 4 48000000; touch "$NB"; standin; out=$(run)
+navsetup MH2p_ER_AUG35_P2711 4 48000000; touch "$NB"; standin; out=$(frun)
 echo "$out" | grep -q 'nav box:           skipped (the navigation program is none of the builds the hook was written for: 48000000 bytes, known are 47516812 47923536' && cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so ]] && noswitch && res "Q another navigation build: skipped, nothing changed" PASS || { res "Q another build" FAIL; echo "$out" | grep 'nav box'; }
-navsetup MH2p_ER_AUG35_P2711 0 47516812; touch "$NB"; standin; out=$(run)
+navsetup MH2p_ER_AUG35_P2711 0 47516812; touch "$NB"; standin; out=$(frun)
 echo "$out" | grep -q 'nav box:           skipped (libwatchdog.so cannot take the dependency: addneeded: no spare slot' && cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so ]] && noswitch && res "Q library without a spare slot: skipped, nothing changed" PASS || { res "Q no spare slot" FAIL; echo "$out" | grep 'nav box'; }
-navsetup MH2p_ER_AUG35_P2873 4 47923536; touch "$NB"; standin; out=$(run)
+navsetup MH2p_ER_AUG35_P2873 4 47923536; touch "$NB"; standin; out=$(frun)
 echo "$out" | grep -q 'nav box:           ON (trial' && needs && cmp -s "$MOD_PATH/navhook/dog.so" $NV/dog.so && cmp -s $NV/libwatchdog.so.orig "$SCR/wd.orig" && [[ -f $AC/komo_feed && -f $AC/komo_show && -f $AC/komo_hook ]] && res "Q P2873 with its navigation build: installed like on P2711" PASS || { res "Q P2873 installed" FAIL; echo "$out" | grep -E 'nav box|ERROR'; }
-rm -f "$NB"; out=$(run)
+rm -f "$NB"; out=$(frun)
 cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so && ! -f $NV/libwatchdog.so.orig ]] && noswitch && res "Q P2873 without nav_box.txt: original bytes back" PASS || { res "Q P2873 removed" FAIL; echo "$out" | grep -E 'nav box|ERROR'; }
-navsetup MH2p_ER_AUG35_P2873 4 48000000; touch "$NB"; standin; out=$(run)
+navsetup MH2p_ER_AUG35_P2873 4 48000000; touch "$NB"; standin; out=$(frun)
 echo "$out" | grep -q 'nav box:           skipped (the navigation program is none of the builds' && cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so ]] && noswitch && res "Q P2873 with an unknown navigation build: skipped, nothing changed" PASS || { res "Q P2873 unknown build" FAIL; echo "$out" | grep 'nav box'; }
 HA="$SCR/fakesd/Mods/ClusterIntegration/hud_arrows.txt"; HF2=/mnt/app/eso/bin/apps/cluster/hud_feed
-navsetup MH2p_ER_AUG35_P2711 4 47516812; touch "$HA"; standin; out=$(run)
+navsetup MH2p_ER_AUG35_P2711 4 47516812; touch "$HA"; standin; out=$(frun)
 echo "$out" | grep -q 'hud scene:         ON (the navigation hook draws the arrow on the head-up display, without the box in the cockpit)' && needs && cmp -s "$MOD_PATH/navhook/dog.so" $NV/dog.so && [[ -f $AC/komo_hook && -f $HF2 && ! -f $AC/komo_feed && ! -f $AC/komo_show ]] && echo "$out" | grep -q 'nav box:           OFF (trial' && res "Q hud_arrows.txt alone: hook and its switch, no box switches" PASS || { res "Q hud_arrows alone" FAIL; echo "$out" | grep -E 'nav box|hud|ERROR'; }
-touch "$NB"; out=$(run)
+touch "$NB"; out=$(frun)
 echo "$out" | grep -q 'hud scene:         ON (the navigation hook draws the arrow on the head-up display, with the box in the cockpit)' && echo "$out" | grep -q 'nav box:           ON (trial' && [[ -f $AC/komo_hook && -f $AC/komo_feed && -f $AC/komo_show ]] && needs && res "Q hud_arrows.txt and nav_box.txt: all three switches" PASS || { res "Q hud and box" FAIL; echo "$out" | grep -E 'nav box|hud|ERROR'; }
-rm -f "$NB"; out=$(run)
+rm -f "$NB"; out=$(frun)
 [[ -f $AC/komo_hook && ! -f $AC/komo_feed && ! -f $AC/komo_show ]] && needs && echo "$out" | grep -q "nav box:           removed $AC/komo_show" && res "Q nav_box.txt taken away, hud_arrows.txt stays: box switches go, the hook stays" PASS || { res "Q box off, hud stays" FAIL; echo "$out" | grep -E 'nav box|hud|ERROR'; }
-touch "$NB"; rm -f "$HA"; out=$(run)
+touch "$NB"; rm -f "$HA"; out=$(frun)
 [[ -f $AC/komo_hook && -f $AC/komo_feed && -f $AC/komo_show && ! -f $HF2 ]] && needs && ! echo "$out" | grep -q 'hud scene' && res "Q hud_arrows.txt taken away, nav_box.txt stays: the box as before, no hud line" PASS || { res "Q hud off, box stays" FAIL; echo "$out" | grep -E 'nav box|hud|ERROR'; }
-rm -f "$NB"; out=$(run)
+rm -f "$NB"; out=$(frun)
 cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so && ! -f $NV/libwatchdog.so.orig ]] && noswitch && res "Q neither file: original bytes back, everything gone" PASS || { res "Q neither" FAIL; echo "$out" | grep -E 'nav box|hud|ERROR'; }
-navsetup MH2p_ER_AUG35_P2718 4 47516812; touch "$HA"; standin; out=$(run)
+navsetup MH2p_ER_AUG35_P2718 4 47516812; touch "$HA"; standin; out=$(frun)
 echo "$out" | grep -q 'hud scene:         OFF (the arrow on the head-up display needs the navigation hook, Audi software P2711 and P2873 only, this is oem=AU sw=2718' && cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so && -f $HF2 ]] && noswitch && res "Q hud_arrows.txt on another Audi software: feed on, no hook, said so" PASS || { res "Q hud on P2718" FAIL; echo "$out" | grep -E 'nav box|hud|ERROR'; }
-navsetup MH2p_ER_AUG35_P2711 4 48000000; touch "$HA"; standin; out=$(run)
+navsetup MH2p_ER_AUG35_P2711 4 48000000; touch "$HA"; standin; out=$(frun)
 echo "$out" | grep -q 'hud scene:         OFF (the navigation hook could not be installed' && [[ ! -f $NV/dog.so ]] && noswitch && res "Q hud_arrows.txt with an unknown navigation build: no hook, said so" PASS || { res "Q hud unknown build" FAIL; echo "$out" | grep -E 'nav box|hud|ERROR'; }
 rm -f "$HA"
 NT="$SCR/fakesd/Mods/ClusterIntegration/nav_box_tabs.txt"; NF="$SCR/fakesd/Mods/ClusterIntegration/nav_flag.txt"
-navsetup MH2p_ER_AUG35_P2711 4 47516812; touch "$NB"; standin; out=$(run)
-echo "$out" | grep -q 'nav box tabs:      OFF (trial; the box stays over' && echo "$out" | grep -q 'nav flag:          OFF (trial; destination_flag=1 in settings.txt' && [[ ! -f $AC/komo_tab && ! -f $AC/komo_dest ]] && res "Q box without nav_box_tabs.txt and nav_flag.txt: both off, said so" PASS || { res "Q tabs and flag off" FAIL; echo "$out" | grep -E 'nav box|nav flag'; }
-touch "$NT" "$NF"; out=$(run)
+navsetup MH2p_ER_AUG35_P2711 4 47516812; touch "$NB"; standin; out=$(frun)
+echo "$out" | grep -q 'nav box tabs:      OFF (turn_box_on_map=1: the box stays over' && echo "$out" | grep -q 'nav flag:          OFF (trial; destination_flag=1 in settings.txt' && [[ ! -f $AC/komo_tab && ! -f $AC/komo_dest ]] && res "Q box without nav_box_tabs.txt and nav_flag.txt: both off, said so" PASS || { res "Q tabs and flag off" FAIL; echo "$out" | grep -E 'nav box|nav flag'; }
+touch "$NT" "$NF"; out=$(frun)
 echo "$out" | grep -q 'nav box tabs:      ON (trial' && echo "$out" | grep -q 'nav flag:          ON (trial' && [[ -f $AC/komo_tab && -f $AC/komo_dest ]] && grep -q "add $AC/komo_tab" "$MOD_PATH/Backup/manifest.txt" && grep -q "add $AC/komo_dest" "$MOD_PATH/Backup/manifest.txt" && res "Q nav_box_tabs.txt and nav_flag.txt with the box: both switches set and recorded" PASS || { res "Q tabs and flag on" FAIL; echo "$out" | grep -E 'nav box|nav flag'; }
-echo test > $AC/komo_dest; out=$(run)
+echo test > $AC/komo_dest; out=$(frun)
 [[ "$(cat $AC/komo_dest)" == test ]] && echo "$out" | grep -q 'nav flag:          ON (trial' && res "Q a switch that is there keeps its content" PASS || res "Q switch content kept" FAIL
-rm -f "$NB"; touch "$HA"; out=$(run)
+rm -f "$NB"; touch "$HA"; out=$(frun)
 [[ ! -f $AC/komo_tab && -f $AC/komo_dest ]] && echo "$out" | grep -q "nav box tabs:      removed $AC/komo_tab" && echo "$out" | grep -q 'nav box tabs:      ignored (turn_box_on_map=0 needs the box in the cockpit' && echo "$out" | grep -q 'nav flag:          ON (trial' && res "Q head-up display without the box: the flag stays, the tab switch goes and is called ignored" PASS || { res "Q flag with hud only" FAIL; echo "$out" | grep -E 'nav box|nav flag'; }
-rm -f "$HA"; out=$(run)
+rm -f "$HA"; out=$(frun)
 [[ ! -f $AC/komo_tab && ! -f $AC/komo_dest ]] && echo "$out" | grep -q "nav flag:          removed $AC/komo_dest" && echo "$out" | grep -q 'nav flag:          ignored (destination_flag needs the navigation hook' && res "Q neither box nor head-up display: the flag switch goes and is called ignored" PASS || { res "Q flag without hook" FAIL; echo "$out" | grep -E 'nav box|nav flag'; }
-touch "$NB"; run >/dev/null; rm -f "$NT" "$NF"; out=$(run)
+touch "$NB"; frun >/dev/null; rm -f "$NT" "$NF"; out=$(frun)
 [[ ! -f $AC/komo_tab && ! -f $AC/komo_dest && -f $AC/komo_show ]] && echo "$out" | grep -q "nav box tabs:      removed $AC/komo_tab" && echo "$out" | grep -q "nav flag:          removed $AC/komo_dest" && res "Q the two files taken away: switches removed, the box stays" PASS || { res "Q tabs and flag removed" FAIL; echo "$out" | grep -E 'nav box|nav flag'; }
-touch "$NT" "$NF"; run >/dev/null; [[ -f $AC/komo_tab && -f $AC/komo_dest ]] || res "Q precondition: tab and flag switches set again" FAIL
+touch "$NT" "$NF"; frun >/dev/null; [[ -f $AC/komo_tab && -f $AC/komo_dest ]] || res "Q precondition: tab and flag switches set again" FAIL
 rm -f "$MOD_PATH/Backup/manifest.txt"; "$M" "$MOD_PATH/uninstall.sh" >/dev/null 2>&1
 [[ ! -f $AC/komo_tab && ! -f $AC/komo_dest ]] && noswitch && res "Q uninstall removes the tab and flag switches (no manifest)" PASS || res "Q uninstall tab and flag" FAIL
-navsetup MH2p_ER_AUG35_P2718 4 47516812; touch "$NB" "$NT" "$NF"; standin; out=$(run)
+navsetup MH2p_ER_AUG35_P2718 4 47516812; touch "$NB" "$NT" "$NF"; standin; out=$(frun)
 echo "$out" | grep -q 'nav box tabs:      ignored' && echo "$out" | grep -q 'nav flag:          ignored' && [[ ! -f $AC/komo_tab && ! -f $AC/komo_dest ]] && res "Q another Audi software: tab and flag files ignored" PASS || { res "Q tabs and flag on P2718" FAIL; echo "$out" | grep -E 'nav box|nav flag'; }
 rm -f "$NT" "$NF"
-navsetup MH2p_ER_AUG35_P2718 4 47516812; touch "$NB"; standin; out=$(run)
+navsetup MH2p_ER_AUG35_P2718 4 47516812; touch "$NB"; standin; out=$(frun)
 echo "$out" | grep -q 'nav box:           ignored (turn_box works on Audi software P2711 and P2873 only, this is oem=AU sw=2718)' && cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so ]] && noswitch && res "Q another Audi software (P2718): ignored, nothing changed" PASS || { res "Q P2718 ignored" FAIL; echo "$out" | grep 'nav box'; }
-setup MH2p_ER_AUG35_P2711 aa aa "nav_box.txt"; standin; out=$(run)
+setup MH2p_ER_AUG35_P2711 aa aa "nav_box.txt"; standin; out=$(frun)
 echo "$out" | grep -q "nav box:           skipped (no navigation under $NV)" && res "Q no navigation folder: skipped" PASS || { res "Q no navigation folder" FAIL; echo "$out" | grep 'nav box'; }
 rm -rf /mnt/app /fs /ifs "$SCR/jarsrc" "$SCR/wd.orig" "$SCR/wd.patched" /tmp/gal_preload.log
 echo "=== S: settings.txt: one file for the switches and the CarPlay map; the single files count where it is silent"
 SD="$SCR/fakesd/Mods/ClusterIntegration"; SF="$SD/settings.txt"; SC=$AC/altscreen.conf; DS=$AC/daemon_size
 navsetup MH2p_ER_AUG35_P2711 4 47516812; standin; out=$(run)
 echo "$out" | grep -q 'settings:          no settings.txt on the card, the single files count' && res "S no settings.txt: said so, the single files count" PASS || res "S no settings.txt" FAIL
+echo "$out" | grep -q 'settings:          in effect: turn_box=1 turn_box_on_map=0 hud_navigation=1 destination_flag=1 (on by default on Audi P2711 and P2873: 1)' && echo "$out" | grep -q 'nav box:           ON (trial' && echo "$out" | grep -q 'nav box tabs:      ON (trial' && echo "$out" | grep -q 'nav flag:          ON (trial' && echo "$out" | grep -q 'hud scene:         ON' && [[ -f $NV/dog.so && -f $AC/komo_show && -f $AC/komo_tab && -f $AC/komo_dest && "$(cat $HF2 2>/dev/null)" == 1 ]] && res "S nothing on the card, P2711: box in the tabs without the phone's map, head-up display and flag on" PASS || { res "S defaults on P2711" FAIL; echo "$out" | grep -E 'settings:|nav box|nav flag|hud'; ls $AC; }
+printf 'turn_box_on_map=1\n' > "$SF"; out=$(run)
+[[ -f $AC/komo_show && ! -f $AC/komo_tab && -f $AC/komo_dest ]] && echo "$out" | grep -q 'nav box tabs:      OFF (turn_box_on_map=1: the box stays over' && res "S turn_box_on_map=1 alone: the box in every tab, the rest stays on" PASS || { res "S turn_box_on_map=1" FAIL; echo "$out" | grep -E 'nav box|nav flag'; }
+printf 'turn_box=0\nhud_navigation=0\ndestination_flag=0\n' > "$SF"; out=$(run)
+echo "$out" | grep -q 'settings:          in effect: turn_box=0 turn_box_on_map=0 hud_navigation=0 destination_flag=0 ' && cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so && ! -f $NV/libwatchdog.so.orig && ! -f $HF2 && ! -f $AC/komo_tab && ! -f $AC/komo_dest ]] && noswitch && res "S the three lines set to 0: hook out, navigation's original bytes back, switches gone" PASS || { res "S defaults switched off" FAIL; echo "$out" | grep -E 'settings:|nav box|nav flag|hud|restore'; ls $AC $NV; }
+rm -f "$SF"
+navsetup MH2p_ER_AUG35_P2873 4 47923536; standin; out=$(run)
+echo "$out" | grep -q 'nav box:           ON (trial' && [[ -f $NV/dog.so && -f $AC/komo_show && -f $AC/komo_tab && -f $AC/komo_dest && "$(cat $HF2 2>/dev/null)" == 1 ]] && res "S nothing on the card, P2873: the same defaults" PASS || { res "S defaults on P2873" FAIL; echo "$out" | grep -E 'settings:|nav box|nav flag|hud'; }
+navsetup MH2p_ER_AUG35_P2718 4 47516812; standin; out=$(run)
+echo "$out" | grep -q 'settings:          in effect: turn_box=0 turn_box_on_map=0 hud_navigation=0 destination_flag=0 (on by default on Audi P2711 and P2873: 0)' && cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so && ! -f $HF2 ]] && noswitch && ! echo "$out" | grep -q 'nav box:           ignored' && res "S nothing on the card, another Audi software: all off, navigation untouched" PASS || { res "S defaults on P2718" FAIL; echo "$out" | grep -E 'settings:|nav box|nav flag|hud'; }
+navsetup MH2p_ER_AUG35_P2711 4 47516812; standin
 rm -f /tmp/settings_pwn
 printf '# my car\r\nturn_box = 1   # the box\r\nturn_box_on_map=0\r\nhud_navigation=2\r\ndestination_flag=1\r\ncarplay_map=1\r\nmap_turn_card=0\r\nmap_arrival_line=0\r\nmap_area_large=500,155,940,390\r\nzoom_max=12\r\nturnbox=1\r\nhud_navigation=7\r\nPATH=/evil\r\nturn_box=1;touch /tmp/settings_pwn\r\nmap_ports=$(touch /tmp/settings_pwn)\r\n' > "$SF"; out=$(run)
 echo "$out" | grep -q 'settings:          settings.txt: turn_box=1 turn_box_on_map=0 hud_navigation=2 destination_flag=1 carplay_map=1 map_turn_card=0 map_arrival_line=0 map_area_large=500,155,940,390 zoom_max=12$' && res "S settings.txt read: CR, blanks and comments dropped, the keys listed" PASS || { res "S settings.txt read" FAIL; echo "$out" | grep 'settings:'; }
@@ -331,9 +355,9 @@ echo "$out" | grep -q 'nav box:           ON (trial' && echo "$out" | grep -q 'n
 out=$(run); echo "$out" | grep -q "skip identical:    $SC" && echo "$out" | grep -q "skip identical:    $HF2" && res "S a second run changes nothing" PASS || { res "S second run" FAIL; echo "$out" | grep -E 'altscreen conf|skip identical'; }
 printf 'large=1,2,3,4\nphys=300,100\n' > "$SD/altscreen_conf.txt"; out=$(run)
 [[ "$(cat $SC 2>/dev/null)" == $'large=500,155,940,390\nphys=300,100\nturncard=0\neta=0\nzoom_max=12' ]] && res "S altscreen_conf.txt and settings.txt together: one line per key, settings.txt wins" PASS || { res "S conf merge" FAIL; cat $SC; }
-rm -f "$SD/altscreen_conf.txt"; printf 'turn_box=1\ncarplay_map=1\ncarplay_turns=0\n' > "$SF"; out=$(run)
+rm -f "$SD/altscreen_conf.txt"; printf 'turn_box=1\nturn_box_on_map=1\ndestination_flag=0\nhud_navigation=0\ncarplay_map=1\ncarplay_turns=0\n' > "$SF"; out=$(run)
 [[ ! -f $SC ]] && echo "$out" | grep -q 'altscreen conf:    settings.txt has no setting, removed' && res "S settings.txt without a map key: altscreen.conf removed, defaults again" PASS || { res "S conf removed" FAIL; echo "$out" | grep 'altscreen conf'; }
-[[ ! -f $AC/carplay_turns && ! -f $AC/komo_tab && ! -f $AC/komo_dest && ! -f $HF2 && -f $AC/komo_show ]] && res "S lines taken out: flag, tab switch, head-up display go, carplay_turns=0 overrules, the box stays" PASS || { res "S lines taken out" FAIL; ls $AC; }
+[[ ! -f $AC/carplay_turns && ! -f $AC/komo_tab && ! -f $AC/komo_dest && ! -f $HF2 && -f $AC/komo_show ]] && res "S lines set to 0: flag, tab switch, head-up display go, carplay_turns=0 overrules, the box stays" PASS || { res "S lines taken out" FAIL; ls $AC; }
 touch "$SD/nav_box.txt" "$SD/nav_box_tabs.txt" "$SD/nav_flag.txt" "$SD/hud_arrows.txt" "$SD/enable_carplay_altscreen.txt" "$SD/carplay_turns.txt" "$SD/daemon_log.txt"; printf '1920x722\n' > "$SD/cockpit_size.txt"
 printf '# nothing set\n' > "$SF"; out=$(run)
 echo "$out" | grep -q 'settings:          settings.txt: no setting' && [[ -f $AC/komo_show && -f $AC/komo_tab && -f $AC/komo_dest && -f $AC/carplay_turns && -f $AC/altscreen.so && -f $AC/daemon_verbose ]] && [[ "$(cat $HF2)" == 1 && "$(cat $DS)" == 'xres=1920 yres=722' ]] && res "S an empty settings.txt: every single file counts as before" PASS || { res "S single files count" FAIL; ls $AC; }
