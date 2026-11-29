@@ -125,6 +125,7 @@ Open an [issue](https://github.com/CrEaK/mh2p-cluster/issues) with:
 - If the CarPlay map does not come after connecting, reconnect, and please report it: beta 5 changes how the video reaches the car to close that gap.
 - Android Auto has had less testing than CarPlay. Once, on leaving Android Auto, the MMI stayed black until the cable was pulled; it did not happen again. Please report it if you see it.
 - Android Auto gives no arrival time, so the turn box shows arrow and distance only.
+- While the next turn is 20 km or more away, the turn box and the head-up display show the arrow without a distance: the phone integration passes none on at that range.
 - The turn box, the head-up display arrow and the flag need the hook in the navigation program and so work on P2711 and P2873 only. On the head-up display of other versions only the street name appears.
 
 ## How it works, and more

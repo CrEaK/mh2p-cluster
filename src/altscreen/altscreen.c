@@ -143,6 +143,9 @@ static void plog(const char *fmt, ...) {
 static int g_build_ok = -1;
 static pthread_once_t g_build_once = PTHREAD_ONCE_INIT;
 
+/* For the session log, which reaches the SD card (testers have no shell): */
+#define HOOK_BUILD    "2026-11-29 build1"
+
 static long sym_delta(const char *a, const char *b) {
     void *pa = dlsym(RTLD_DEFAULT, a), *pb = dlsym(RTLD_DEFAULT, b);
     if (!pa || !pb) return 0x7fffffffL;
@@ -158,6 +161,14 @@ static void check_build(void) {
     g_build_ok = (d1 == 0x43628L && d2 == 0x2c264L && d3 == 0x40888L && d4 == -0x27b4L);
     plog("libairplay build %s (deltas %lx %lx %lx %lx)",
          g_build_ok ? "320.17.1 / P2711 recognised" : "UNKNOWN - altScreen stays off", d1, d2, d3, d4);
+    /* plog goes to /tmp and is gone after the restart; a tester's card never
+     * sees it. On a unit with another libairplay the session log would simply
+     * stay empty, which looks like "the hook is not loaded". One line, once
+     * per start of dio_manager, with the numbers a port to that build needs. */
+    if (!g_build_ok)
+        slog("libairplay on this unit is another build than the CarPlay map was made for: "
+             "the map stays off, CarPlay itself is untouched (deltas %lx %lx %lx %lx, hook %s)",
+             d1, d2, d3, d4, HOOK_BUILD);
 }
 
 /* On unless switched off: cluster/altscreen_off (permanent) or
@@ -1000,8 +1011,6 @@ static ring_t *g_ring;
 static unsigned long g_ring_keyed, g_ring_wraps;    /* per stream, receive thread only */
 static long g_ring_t0;                  /* ms: start of this lap */
 static unsigned long g_ring_units;      /* units written in this lap */
-/* For the session log, which reaches the SD card (testers have no shell): */
-#define HOOK_BUILD    "2026-11-28 port1"
 static unsigned long g_ring_dropped;    /* units too large for the ring */
 static volatile int g_ring_head_key;    /* offset 0 holds a keyframe unit or a stream start */
 static long g_zone_t, g_zone_max;       /* ms: keyframe asked in RING_ZONE, longest wait for it */

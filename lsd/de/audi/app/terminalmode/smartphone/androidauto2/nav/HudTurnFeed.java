@@ -174,7 +174,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
     private static final String SHOW_MARKER = "/mnt/app/eso/bin/apps/cluster/komo_show";
     private static final String FOLLOW_FLAG = "/tmp/komo_follow";
     private static final String HOOK_SWITCH = "/mnt/app/eso/bin/apps/cluster/komo_hook";
-    private static final String BUILD = "komo14";
+    private static final String BUILD = "komo17";
     /* the dio_manager hook keeps this file from a CarPlay session's start to its end (altscreen.so "ui2" and later) */
     private static final String PHONE_SESSION = "/tmp/altscreen_session";
     private static boolean sessionSeen, sessionEver, videoSeen;
@@ -226,6 +226,9 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
     private static byte[] sideStreets;
     private static int distValue = -1;      /* BAP: tenths of the unit */
     private static int distUnit;
+    private static int passedValue = -1;    /* the distance taken back at a manoeuvre change; -1 = none */
+    private static int passedUnit;
+    private static boolean passedRepeatSaid;
     private static boolean bargraphOn;
     private static long destSec = -1L;      /* remaining seconds to the destination */
     private static int destMeters = -1;
@@ -246,6 +249,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
     private static long replaced;
     private static long textReplaced;
     private static String lastFirst = "";
+    private static String lastSecond = "";
     private static final Object REC = new Object();
     private static final String[] recShape = new String[3];
     private static final String[] recFull = new String[3];
@@ -380,7 +384,11 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
                 int element = d != null ? d.mainElement : -1;
                 int dir = d != null ? d.direction : 0;
                 byte[] side = d != null ? d.sideStreets : null;
-                changed = element != mainElement || dir != direction || !same(side, sideStreets);
+                boolean other = element != mainElement || dir != direction;
+                changed = other || !same(side, sideStreets);
+                if (other) {
+                    passedDistance("another manoeuvre");
+                }
                 if (element != mainElement) {
                     distFresh = false;
                 }
@@ -391,6 +399,16 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
                 int value = ((Integer) a[0]).intValue();
                 int unit = ((Integer) a[1]).intValue();
                 boolean bar = ((Boolean) a[2]).booleanValue();
+                if (passedValue >= 0 && value == passedValue && unit == passedUnit) {
+                    /* the heartbeat's repeat of the manoeuvre before, see passedDistance() */
+                    if (!passedRepeatSaid) {
+                        passedRepeatSaid = true;
+                        log("the phone repeats the last manoeuvre's distance (" + value + " unit " + unit
+                                + "): not shown for this one");
+                    }
+                    return;
+                }
+                passedValue = -1;
                 changed = value != distValue || unit != distUnit || bar != bargraphOn;
                 distFresh = true;
                 distValue = value;
@@ -419,6 +437,10 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
                 String r = a[0] != null ? (String) a[0] : "";
                 String s = a[1] != null ? (String) a[1] : "";
                 changed = !r.equals(road) || !s.equals(signPost);
+                if (!r.equals(road) && road.length() > 0) {
+                    /* two manoeuvres with the same arrow in a row: the road is all that tells them apart */
+                    passedDistance("another road to turn into");
+                }
                 road = r;
                 signPost = s;
             } else {
@@ -471,6 +493,32 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
     }
 
     /*
+     * LOCK held. The phone is at another manoeuvre: the distance it gave belongs to the one before and is
+     * taken back until it sends one for this manoeuvre. The integrations hand a new manoeuvre over first and
+     * its distance right after, so in the usual case the number is back at once. But they send no distance
+     * at all while the next manoeuvre is 20 km or more away ("out of BAP range" in both), and their
+     * heartbeat repeats the last one they sent every two seconds: the box and the head-up display then
+     * kept the manoeuvre before's "10 m" under the new arrow for 28 km (Q8, 2026-11-28, a roundabout
+     * 48 km ahead). Without a distance the renderer draws the arrow alone. The repeated old value is
+     * recognised by being the same value and unit; a new manoeuvre that happens to be exactly that far
+     * away gets its number with the next change.
+     */
+    private static void passedDistance(String why) {
+        if (distValue < 0) {
+            return;
+        }
+        log("the distance of the manoeuvre before (" + distValue + " unit " + distUnit + ", \"" + distanceText()
+                + "\") is taken back: " + why);
+        passedValue = distValue;
+        passedUnit = distUnit;
+        passedRepeatSaid = false;
+        distValue = -1;
+        distUnit = 0;
+        distFresh = false;
+        bargraphOn = false;
+    }
+
+    /*
      * LOCK held. The phone's guidance ended: nothing of this route may be shown for the next one. Seen on
      * an A6, 2026-11-27: a route in one app, then one in another, and the box opened with the first app's
      * arrow, distance and arrival until the second app had sent its own. The phone integrations forget
@@ -484,6 +532,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         sideStreets = null;
         distValue = -1;
         distUnit = 0;
+        passedValue = -1;
         bargraphOn = false;
         road = "";
         signPost = "";
@@ -1109,6 +1158,16 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
                 lastFirst = f;
                 log("first element (copy of the navigation's followInfoRIE): " + describe(first, true));
             }
+            /*
+             * The head-up display's own second element, as it was sent: the cockpit's pair is logged in
+             * full elsewhere, this one was not, and a field missing only here (the decimal mark) stayed
+             * unseen in every log. Once per manoeuvre, and again when its unit or its other fixed fields change.
+             */
+            String g = describe(second, false);
+            if (!g.equals(lastSecond)) {
+                lastSecond = g;
+                log("second element (the head-up display's): " + describe(second, true));
+            }
         }
         String state = handlerState(h);
         if (!state.equals(lastState)) {
@@ -1420,6 +1479,13 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             e.distanceToElement = text;
             e.distanceToManeuver = text;
             e.distanceUnit = unitText(distUnit);
+            /*
+             * FollowModeSceneUtils::format_distance prints the tenth only when it is given a decimal mark
+             * ("%.1f", then "." replaced by the mark); without one it divides by ten and cuts off. The
+             * cockpit's pair got the mark in mix(), the head-up display's pair did not: its "3 km" stood
+             * next to the box's "3,9 km" (Q8, 2026-11-28). Audi's own element carries the mark in both.
+             */
+            e.decimalMark = decimalMark();
         } else {
             /* FollowModeSceneUtils::format_distance: a negative value empties number, unit and "in" */
             e.distance = -1;

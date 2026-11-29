@@ -101,6 +101,8 @@ Für die Software `P2711` und `P2873`. Aus, bis du es einschaltest:
 - Die Flagge kommt, sobald das Ziel das Nächste auf der Route ist. Liegt die letzte Abbiegung
   kurz vor dem Ziel, steht sie nur ein paar Sekunden.
 - Android Auto liefert keine Ankunftszeit, der Kasten zeigt dort nur Pfeil und Entfernung.
+- Solange die nächste Abbiegung 20 km oder weiter weg ist, steht der Pfeil ohne Entfernung da.
+  Unter 20 km kommt die Zahl.
 - Auf anderen Softwareversionen zeigt `hud_navigation=1` nur den Straßennamen, und der Kasten
   bleibt weg.
 

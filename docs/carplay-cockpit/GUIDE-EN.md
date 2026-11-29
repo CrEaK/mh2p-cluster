@@ -97,6 +97,8 @@ For software `P2711` and `P2873`. Off until you switch it on:
 - The flag shows once the destination is the next thing on the route. When the last turn is
   close to the destination, it is there for a few seconds only.
 - Android Auto gives no arrival time, so the box shows arrow and distance only there.
+- While the next turn is 20 km or more away, the arrow shows without a distance. Below 20 km
+  the number is there.
 - On other software versions `hud_navigation=1` shows the street name only, and the box is
   left out.
 
