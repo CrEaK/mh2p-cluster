@@ -174,7 +174,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
     private static final String SHOW_MARKER = "/mnt/app/eso/bin/apps/cluster/komo_show";
     private static final String FOLLOW_FLAG = "/tmp/komo_follow";
     private static final String HOOK_SWITCH = "/mnt/app/eso/bin/apps/cluster/komo_hook";
-    private static final String BUILD = "komo17";
+    private static final String BUILD = "komo18";
     /* the dio_manager hook keeps this file from a CarPlay session's start to its end (altscreen.so "ui2" and later) */
     private static final String PHONE_SESSION = "/tmp/altscreen_session";
     private static boolean sessionSeen, sessionEver, videoSeen;
@@ -204,8 +204,14 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
     private static final Object COCKPIT = new Object();
     private static final String[] cockpitLast = new String[8];
     private static int cockpitLines;
-    /** The cockpit shows the map in its centre (the navigation's map context, see mapContext(); true until told otherwise). */
-    public static volatile boolean mapShown = true;
+    /**
+     * The cockpit shows the map in its centre (the navigation's map context, see mapContext()). False until the
+     * cockpit says "shown" (komo18): on an A6 the first word after a start was "shown" in 35 of 46 starts, within
+     * 45 s in 32 of them, never "hidden", and 11 starts had no word at all. A cockpit that starts in another tab
+     * says nothing, so "true until told otherwise" kept the box away there until the tab was changed twice
+     * (A6, 2026-11-29: route started at 57 s in another tab, the box came at 66 s after map and back).
+     */
+    public static volatile boolean mapShown = false;
     /* Android Auto's map is what the cockpit's map area shows (KombiMapGuard) */
     private static volatile boolean aaMapShown;
     /* whether the next tick() sends to the cockpit's view as well */
@@ -610,7 +616,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
 
     /* The navigation's first element (destination) with the phone's manoeuvre as the second. No LOCK needed. */
     private static RouteInfoElement[] mix(RouteInfoElement[] audi, RouteInfoElement turn) throws Exception {
-        RouteInfoElement first = audi != null && audi.length > 0 && audi[0] != null ? copy(audi[0]) : blank();
+        RouteInfoElement first = audi != null && audi.length > 0 && audi[0] != null ? copy(audi[0]) : blankFirst();
         RouteInfoElement second = copy(turn);
         String prefix = audiPrefix;
         second.distancePrefix = prefix != null ? prefix : "in";
@@ -1258,7 +1264,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             e = null;
         }
         if (e == null) {
-            e = blank();
+            e = blankFirst();
         }
         e.distanceToManeuver = distValue >= 0 ? distanceText() : null;
         applyDest(e);
@@ -1441,6 +1447,19 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         RouteInfoElement e = new RouteInfoElement();
         e.trafficInfo = new TrafficInfo();
         e.signPostInfo = "";
+        return e;
+    }
+
+    /*
+     * A first element when the navigation has not sent one since the start (komo18). The navigation's own
+     * carries destinationIndex -1 without a stopover (A6 on P2711 and S6 on P2873, with and without a route);
+     * a new element has 0, and the cockpit then draws the flag of stopover 1, a small "1" at the flag
+     * (S6 2026-11-28, A6 2026-11-29: with the "1" in every start without a pair from the navigation, without
+     * it in every start with one).
+     */
+    private static RouteInfoElement blankFirst() {
+        RouteInfoElement e = blank();
+        e.destinationIndex = -1;
         return e;
     }
 
