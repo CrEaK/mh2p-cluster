@@ -56,6 +56,7 @@ What people have reported so far. A tick means the map shows in the cockpit and 
 | A6 C8 | P2711 | not reported | ✓ | ImSundee |
 | A6 C8 2020 | `MH2p_AS_AUG35_P2873` | ✓ wireless and by cable, all three layouts | not reported | brian06100227 |
 | A6 C8 | `MH2p_ER_AUG35_P2873` | not reported | ✓, the picture smears at times ([#4](https://github.com/CrEaK/mh2p-cluster/issues/4)) | Lucain872 |
+| A6 C8 2018, small display between analogue dials (no full virtual cockpit) | `MH2p_ER_AUG33_P2711` | not tested (Android phone only) | ✓ with the picture moved in `config_overrides.txt` (`gal_h264.panX=0.35`, `gal_h264.panY=0.32`); tested with a build from October, not with beta 5 | DANNYB |
 | S6 C8, head-up display | `MH2p_ER_AUG35_P2873` | ✓ wireless, with the turn box and the head-up display arrow | not reported | tester-02 |
 | e-tron 55, 2020 (UK, right-hand drive) | `MH2p_ER_AUG35_P2711` | ✓ wireless | ✓ | ap-hyperbole |
 | e-tron 2019 | `MH2p_AS_AUG35_P2711` | ✓ | not reported | holyglory0215 |
