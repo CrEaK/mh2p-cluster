@@ -47,6 +47,14 @@ if [[ -x "/eso/bin/apps/cluster/altscreen_pf.sh" ]]; then
         print "persist: started altscreen_pf.sh pid $!" >> "$DAEMON_LOG" 2>/dev/null
 fi
 
+# Turn animation in Audi's box (turn_animation in settings.txt): turn_anim.sh
+# starts maneuver_render and starts it again when it ends, so it runs in the
+# background. It waits by itself for Audi's box to exist.
+if [[ -x "/eso/bin/apps/cluster/turn_anim.sh" && -f "/eso/bin/apps/cluster/turn_anim" ]]; then
+        /eso/bin/apps/cluster/turn_anim.sh >/dev/null 2>&1 &
+        print "persist: started turn_anim.sh pid $!" >> "$DAEMON_LOG" 2>/dev/null
+fi
+
 # Daemon log keeper (daemon_log.txt). Without a writable stick the daemon
 # writes cluster_daemon.log to /tmp, which is gone after the next boot, and
 # some cars start the ModKit update as soon as the install stick goes in, so

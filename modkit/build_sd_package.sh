@@ -9,7 +9,7 @@
 # cluster_config.json). Only Mods/ is unsigned and unchecksummed, so this is
 # the safe place to change install behaviour without a QNX toolchain.
 #
-# It also derives an Audi JAR (Update/aa_only/<name>_aa.jar) that install.sh
+# It also derives an Audi JAR (Update/aa_only/ClusterIntegration_Navigation.jar) that install.sh
 # uses on Audi unless enable_carplay.txt is present: the release JAR without
 # the CarPlay DSI manager classes, but with the CarPlay cluster integration,
 # which AndroidAuto2Subsystem starts there. The Audi stand-in jar for the Porsche-only
@@ -112,19 +112,20 @@ DROP_EXACT = set()
 KEEP_CARPLAY = ("CarPlayClusterIntegration", "CarPlayManeuverMapper", "CarPlaySideStreets")
 out_dir = os.path.join(upd, "aa_only")
 os.makedirs(out_dir, exist_ok=True)
-# A tracked aa_only jar may have been overlaid from modkit/Mods; drop any
-# that does not belong to a release JAR present in this package, so the
-# installer's "newest aa jar" choice is never ambiguous.
-release = {n[:-4] for n in os.listdir(upd) if n.startswith("ClusterIntegration_") and n.endswith(".jar")}
+# The Audi JAR has one fixed name since beta 6, ClusterIntegration_Navigation.jar
+# (before: <release>_aa.jar). Any other jar in aa_only, an overlaid one of the
+# old name included, is dropped, so the package holds exactly one.
+AA_NAME = "ClusterIntegration_Navigation.jar"
+releases = sorted(n for n in os.listdir(upd) if n.startswith("ClusterIntegration_") and n.endswith(".jar"))
+if len(releases) != 1:
+    sys.exit(f"error: expected one release JAR in Update/, found {releases}")
 for stale in os.listdir(out_dir):
-    if stale.endswith("_aa.jar") and stale[:-7] not in release:
+    if stale.endswith(".jar") and stale != AA_NAME:
         os.remove(os.path.join(out_dir, stale))
-        print(f"  drop:    Mods/ClusterIntegration/Update/aa_only/{stale} (no matching release JAR)")
-for name in sorted(os.listdir(upd)):
-    if not (name.startswith("ClusterIntegration_") and name.endswith(".jar")):
-        continue
+        print(f"  drop:    Mods/ClusterIntegration/Update/aa_only/{stale} (not the Audi JAR's name)")
+for name in releases:
     src = os.path.join(upd, name)
-    dst = os.path.join(out_dir, name[:-4] + "_aa.jar")
+    dst = os.path.join(out_dir, AA_NAME)
     kept = dropped = 0
     with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
         for info in zin.infolist():
@@ -144,10 +145,17 @@ PY
 # HMI's Java 1.4 JVM and replaces them in the jar. It needs the unit's stock
 # classes and the ECJ jar (see its header); without them the package would
 # silently ship without the hand-back, so this is an error, not a warning.
-for f in "$PKG"/Mods/ClusterIntegration/Update/aa_only/ClusterIntegration_*_aa.jar; do
+for f in "$PKG"/Mods/ClusterIntegration/Update/aa_only/ClusterIntegration_Navigation.jar; do
     [[ -f "$f" ]] || continue
     AA_JAR="$f" "$HERE/build_aa_jar.sh" "${STOCK_CLASSES:-$HOME/etron-stock/lsd}" "${ECJ_JAR:-$HOME/.cache/ecj-3.20.0.jar}" \
         || { echo "error: build_aa_jar.sh failed for ${f##*/}; set STOCK_CLASSES / ECJ_JAR (see modkit/build_aa_jar.sh)" >&2; exit 1; }
+done
+# build_aa_jar.sh writes the parking and the phone jar into the tracked overlay
+# (modkit/Mods/ClusterIntegration/Update/audi/); the package took its copy of the
+# overlay before that, so the fresh ones are copied in here.
+for j in ClusterIntegration_ParkSensors.jar ClusterIntegration_Phone.jar; do
+    cp "$OVERLAY/ClusterIntegration/Update/audi/$j" "$PKG/Mods/ClusterIntegration/Update/audi/$j" \
+        || { echo "error: $j not built" >&2; exit 1; }
 done
 
 # Cockpit loading splash. With modkit/splash/splash.png present (or
@@ -224,7 +232,7 @@ fi
 
 # Keep the tracked copy of the derived Audi jar in step with the package, so
 # the overlay in this repository ships the same bytes the build produced.
-for f in "$PKG"/Mods/ClusterIntegration/Update/aa_only/ClusterIntegration_*_aa.jar; do
+for f in "$PKG"/Mods/ClusterIntegration/Update/aa_only/ClusterIntegration_Navigation.jar; do
     [[ -f "$f" ]] || continue
     dest="$OVERLAY/ClusterIntegration/Update/aa_only/${f##*/}"
     if [[ ! -f "$dest" ]] || ! cmp -s "$f" "$dest"; then

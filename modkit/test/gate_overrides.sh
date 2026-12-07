@@ -14,7 +14,7 @@ setup() { # $1 release, $2 with_sportchrono, $3 with_aa_jar
   rm -rf "$SCR/fakesd"; mkdir -p "$SCR/fakesd/Mods/ClusterIntegration"; cp -r "$REPO/modkit/Mods/ClusterIntegration/Update" "$SCR/fakesd/Mods/ClusterIntegration/"
   for f in ClusterIntegration_vTEST.jar cluster gal_cluster.so dio_cluster.so; do printf 'payload %s\n' "$f" > "$SCR/fakesd/Mods/ClusterIntegration/Update/$f"; done
   rm -rf "$SCR/fakesd/Mods/ClusterIntegration/Update/aa_only"
-  if [[ "$3" == 1 ]]; then mkdir -p "$SCR/fakesd/Mods/ClusterIntegration/Update/aa_only"; printf 'aa\n' > "$SCR/fakesd/Mods/ClusterIntegration/Update/aa_only/ClusterIntegration_vTEST_aa.jar"; printf 'aa cluster\n' > "$SCR/fakesd/Mods/ClusterIntegration/Update/aa_only/cluster"; fi
+  if [[ "$3" == 1 ]]; then mkdir -p "$SCR/fakesd/Mods/ClusterIntegration/Update/aa_only"; printf 'aa\n' > "$SCR/fakesd/Mods/ClusterIntegration/Update/aa_only/ClusterIntegration_Navigation.jar"; printf 'aa cluster\n' > "$SCR/fakesd/Mods/ClusterIntegration/Update/aa_only/cluster"; fi
   cp $SCR/zip34/Mods/ClusterIntegration/Update/cluster_config.json "$SCR/fakesd/Mods/ClusterIntegration/Update/"
   export MOD_PATH="$SCR/fakesd/Mods/ClusterIntegration/Update"
 }
@@ -71,8 +71,10 @@ g=dict(old["config"]["gal_h264"]); g.update({"codecRes":1080,"mode":"fill","panY
 res("altscreen: gal_h264 = shipped + Audi defaults, carConfig untouched", new["config"]["gal_h264"]==g and new["carConfig"]==old["carConfig"])
 PY
 [[ -f $AC/carplay_turns ]] && echo "$out" | grep -q 'carplay turns:     ON' && res "carplay turns: on by default on P2711, with the box and the head-up display" PASS || res "carplay turns: on by default on P2711" FAIL
-# the tests below are about the map alone: box, head-up display and flag off
-printf 'turn_box=0\nhud_navigation=0\ndestination_flag=0\n' > "$SCR/fakesd/Mods/ClusterIntegration/settings.txt"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1
+[[ -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_Phone.jar && -x $AC/carplay_phone.so ]] && echo "$out" | grep -q 'carplay phone:     ON (' && res "carplay phone: on by default on P2711, jar and hook with the map" PASS || { res "carplay phone: on by default on P2711" FAIL; echo "$out" | grep 'carplay phone'; }
+# the tests below are about the map alone: box, head-up display, flag and phone off
+PJ=/mnt/app/eso/hmi/lsd/jars/ClusterIntegration_Phone.jar; ST="$SCR/fakesd/Mods/ClusterIntegration/settings.txt"; B='turn_box=0\nhud_navigation=0\ndestination_flag=0\n'
+printf "${B}carplay_phone=0\n" > "$ST"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1
 printf '#!/bin/sh\necho "PRELOAD=$LD_PRELOAD"\n' > /mnt/app/eso/bin/apps/dio_manager.real; chmod 755 /mnt/app/eso/bin/apps/dio_manager.real
 mkdir -p /mnt/ota/modkit; : > /mnt/ota/modkit/modkit_persist.sh   # a unit where the ModKit set up its start at boot
 mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so$" && res "altscreen: wrapper preloads altscreen.so" PASS || res "altscreen: wrapper preloads altscreen.so" FAIL
@@ -99,6 +101,31 @@ mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null | grep -q "PRELOAD=$AC/altscr
 mv $AC/dio_cluster.so $AC/dio_cluster.so.away; mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so$" && res "carplay turns: map hook alone when dio_cluster.so is missing" PASS || res "carplay turns: missing dio_cluster.so" FAIL; mv $AC/dio_cluster.so.away $AC/dio_cluster.so
 rm -f "$SCR/fakesd/Mods/ClusterIntegration/carplay_turns.txt"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
 [[ ! -f $AC/carplay_turns ]] && echo "$out" | grep -q "carplay turns:     removed $AC/carplay_turns" && mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so$" && res "carplay turns: marker removed with the file, wrapper back to the map hook" PASS || res "carplay turns: marker removed" FAIL
+echo "$out" | grep -q 'carplay phone:     OFF (carplay_phone=0' && [[ ! -f $AC/carplay_phone.so && ! -f $PJ ]] && res "carplay phone: carplay_phone=0 keeps jar and hook out" PASS || { res "carplay phone: carplay_phone=0" FAIL; echo "$out" | grep 'carplay phone'; }
+printf "${B}carplay_phone=1\n" > "$ST"; touch "$SCR/fakesd/Mods/ClusterIntegration/carplay_turns.txt"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ -x $AC/carplay_phone.so ]] && cmp -s $AC/carplay_phone.so "$MOD_PATH/carplay_phone/carplay_phone.so" && cmp -s $PJ "$MOD_PATH/audi/ClusterIntegration_Phone.jar" && echo "$out" | grep -q 'carplay phone:     ON (' && echo "$out" | grep -q 'carplay phone:     recents and mute ON' && grep -q "carplay_phone.so" "$MOD_PATH/Backup/manifest.txt" && res "carplay phone: jar and hook installed and recorded" PASS || { res "carplay phone: jar and hook installed" FAIL; echo "$out" | grep 'carplay phone'; }
+rm -f /tmp/dio_preload.log; mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so:$AC/carplay_phone.so:$AC/dio_cluster.so$" && grep -q "carplay_phone.so as well (carplay_phone)" /tmp/dio_preload.log && res "carplay phone: wrapper order map, phone, turns" PASS || { res "carplay phone: wrapper order" FAIL; mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null; }
+touch $AC/carplay_phone_off; mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so:$AC/dio_cluster.so$" && res "carplay phone: carplay_phone_off keeps it out of the wrapper" PASS || res "carplay phone: off marker" FAIL
+out=$(mksh "$MOD_PATH/install.sh" 2>&1); echo "$out" | grep -q "carplay phone:     WARN $AC/carplay_phone_off exists" && res "carplay phone: installer warns about the off marker" PASS || res "carplay phone: off marker warning" FAIL; rm -f $AC/carplay_phone_off
+out=$(mksh "$MOD_PATH/install.sh" 2>&1); [[ -f $PJ ]] && ! echo "$out" | grep -q "remove old jar:    $PJ" && echo "$out" | grep -q "skip identical:    $PJ" && res "carplay phone: jar kept on the next run (not taken for an old jar)" PASS || { res "carplay phone: jar kept" FAIL; echo "$out" | grep -E 'carplay phone|old jar|Phone.jar'; }
+rm -f "$SCR/fakesd/Mods/ClusterIntegration/carplay_turns.txt"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1
+mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so:$AC/carplay_phone.so$" && res "carplay phone: without the turn hook map and phone only" PASS || res "carplay phone: without turns" FAIL
+printf "${B}carplay_phone=0\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ ! -f $AC/carplay_phone.so && ! -f $PJ ]] && ls "$MOD_PATH/Backup" | grep -q '^carplay_phone.so.backup.' && ls "$MOD_PATH/Backup" | grep -q '^ClusterIntegration_Phone.jar.backup.' && echo "$out" | grep -q "carplay phone:     removed $PJ" && grep -q "remove $AC/carplay_phone.so backup=" "$MOD_PATH/Backup/manifest.txt" && mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so$" && res "carplay phone: jar and hook removed with backups when switched off" PASS || { res "carplay phone: removed" FAIL; echo "$out" | grep -E 'phone'; }
+printf "${B}carplay_map=0\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ ! -f $AC/carplay_phone.so && -f $PJ ]] && echo "$out" | grep -q 'carplay phone:     recents and mute OFF (they need the CarPlay map' && res "carplay phone: without the CarPlay map the jar only" PASS || { res "carplay phone: without the map" FAIL; echo "$out" | grep -E 'phone|settings'; }
+printf "${B}carplay_phone=1\n" > "$ST"; touch "$SCR/fakesd/Mods/ClusterIntegration/enable_carplay_altscreen.txt"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ -f $AC/carplay_phone.so && -f $PJ ]] && echo "$out" | grep -q 'settings:          settings.txt:.* carplay_phone=1' && res "carplay phone: carplay_phone=1 in settings.txt" PASS || { res "carplay phone: settings key" FAIL; echo "$out" | grep -E 'phone|settings'; }
+mv "$MOD_PATH/carplay_phone/carplay_phone.so" "$MOD_PATH/carplay_phone/cp.away"; out=$(mksh "$MOD_PATH/install.sh" 2>&1); rc=$?; mv "$MOD_PATH/carplay_phone/cp.away" "$MOD_PATH/carplay_phone/carplay_phone.so"
+[[ $rc == 4 ]] && echo "$out" | grep -q "carplay_phone.so not found. Aborting before any change" && res "carplay phone: missing hook on the card aborts before any change" PASS || res "carplay phone: missing hook (rc=$rc)" FAIL
+printf "${B}carplay_phone_log=1\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ -f $AC/carplay_phone_log ]] && echo "$out" | grep -q 'carplay phone:     log ON' && grep -q "add $AC/carplay_phone_log" "$MOD_PATH/Backup/manifest.txt" && res "carplay phone: carplay_phone_log=1 sets the log marker" PASS || { res "carplay phone: log marker" FAIL; echo "$out" | grep 'carplay phone'; }
+printf "${B}" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ ! -f $AC/carplay_phone_log ]] && echo "$out" | grep -q "carplay phone:     log OFF (removed $AC/carplay_phone_log)" && res "carplay phone: log marker removed without the line" PASS || { res "carplay phone: log marker removed" FAIL; echo "$out" | grep 'carplay phone'; }
+touch "$SCR/fakesd/Mods/ClusterIntegration/diag.txt"; out=$(mksh "$MOD_PATH/install.sh" 2>&1); [[ -f $AC/carplay_phone_log ]] && echo "$out" | grep -q 'carplay phone:     log ON' && res "carplay phone: diag.txt turns the log on as well" PASS || { res "carplay phone: diag.txt log" FAIL; echo "$out" | grep 'carplay phone'; }
+rm -f "$SCR/fakesd/Mods/ClusterIntegration/diag.txt"; printf "${B}carplay_phone=0\ncarplay_phone_log=1\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ ! -f $AC/carplay_phone_log && ! -f $PJ ]] && res "carplay phone: no log marker while the phone is off" PASS || { res "carplay phone: log marker without phone" FAIL; echo "$out" | grep 'carplay phone'; }
+printf "${B}" > "$ST"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1
 rm -f "$SCR/fakesd/Mods/ClusterIntegration/settings.txt"   # from here on without a settings file again
 echo "=== altscreen_conf.txt: tuning file from the card ==="
 ACF=$AC/altscreen.conf; ACS="$SCR/fakesd/Mods/ClusterIntegration/altscreen_conf.txt"
@@ -130,6 +157,9 @@ touch "$SCR/fakesd/Mods/ClusterIntegration/carplay_turns.txt"; out=$(mksh "$MOD_
 echo "$out" | grep -q 'carplay turns:     ignored (carplay_turns needs the CarPlay map' && [[ ! -f $AC/carplay_turns ]] && res "carplay turns: ignored without the map hook" PASS || res "carplay turns: ignored without the map hook" FAIL
 touch "$SCR/fakesd/Mods/ClusterIntegration/enable_carplay_altscreen.txt"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1; rm -f "$MOD_PATH/Backup/manifest.txt"; mksh "$MOD_PATH/uninstall.sh" >/dev/null 2>&1
 [[ ! -f $AC/carplay_turns ]] && res "carplay turns: uninstall removes the marker without a manifest" PASS || res "carplay turns: uninstall removes the marker" FAIL
+mksh "$MOD_PATH/install.sh" >/dev/null 2>&1; touch $AC/carplay_phone_off $AC/carplay_phone_nomute $AC/carplay_phone_log; rm -f "$MOD_PATH/Backup/manifest.txt"; out=$(mksh "$MOD_PATH/uninstall.sh" 2>&1)
+[[ ! -f $AC/carplay_phone.so && ! -f $AC/carplay_phone_off && ! -f $PJ ]] && ls "$MOD_PATH/Backup" | grep -q '^carplay_phone.so.removed' && res "carplay phone: uninstall removes jar, hook and off marker, hook kept in Backup" PASS || { res "carplay phone: uninstall" FAIL; echo "$out" | grep -i phone; }
+[[ ! -f $AC/carplay_phone_nomute && ! -f $AC/carplay_phone_log ]] && echo "$out" | grep -q "remove:            $AC/carplay_phone_nomute" && echo "$out" | grep -q "remove:            $AC/carplay_phone_log" && res "carplay phone: uninstall removes the no-mute and log markers" PASS || { res "carplay phone: uninstall, markers" FAIL; echo "$out" | grep phone; }
 rm -f "$SCR/fakesd/Mods/ClusterIntegration/carplay_turns.txt" "$SCR/fakesd/Mods/ClusterIntegration/enable_carplay_altscreen.txt"; setup MH2p_ER_AUG35_P2711 1 1
 touch "$SCR/fakesd/Mods/ClusterIntegration/enable_carplay_altscreen.txt"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1; echo "phys=384,144" > $AC/altscreen.conf
 out=$(mksh "$MOD_PATH/uninstall.sh" 2>&1); [[ ! -d $AC && "$(head -1 /mnt/app/eso/bin/apps/dio_manager)" != "#!/bin/ksh" ]] && ls "$MOD_PATH/Backup" | grep -q '^altscreen.conf.removed' && res "altscreen: uninstall removes everything, keeps altscreen.conf in Backup" PASS || res "altscreen: uninstall" FAIL

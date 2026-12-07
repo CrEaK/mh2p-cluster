@@ -66,8 +66,13 @@ else
   echo "$out" | grep -q 'hmi reference:     the shadowed classes are in /mnt/app/eso/hmi/lsd/lsd.jar' && res "A lsd.jar named for signature check" PASS || res "A lsd.jar named" FAIL
 fi
 grep -q "add $STUB" "$MOD_PATH/Backup/manifest.txt" && res "A stub recorded as add in manifest" PASS || res "A stub recorded" FAIL
-[[ -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_v0034_beta2_candidate_90d0b76_aa.jar && ! -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_v0034_beta2_candidate_90d0b76.jar ]] && res "A aa_only jar installed, full jar not" PASS || res "A aa_only jar" FAIL
+[[ -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_Navigation.jar && ! -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_v0034_beta2_candidate_90d0b76.jar ]] && res "A aa_only jar installed, full jar not" PASS || res "A aa_only jar" FAIL
 [[ ! -f /tmp/cluster_lsdtail.* ]] 2>/dev/null; ls /tmp/cluster_lsdtail.* >/dev/null 2>&1 && res "A tail temp file removed" FAIL || res "A tail temp file removed" PASS
+echo "=== A1: update from beta 5, the Audi JAR under its old name"
+OLDJ=/mnt/app/eso/hmi/lsd/jars/ClusterIntegration_v0034_beta2_candidate_90d0b76_aa.jar
+printf 'beta 5 aa jar\n' > $OLDJ; out=$(run)
+[[ ! -f $OLDJ && -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_Navigation.jar ]] && echo "$out" | grep -q "remove old jar:    $OLDJ" && ls "$MOD_PATH"/Backup/ClusterIntegration_v0034_beta2_candidate_90d0b76_aa.jar.backup.* >/dev/null 2>&1 && res "A1 old Audi JAR name removed with a backup, new name installed" PASS || { res "A1 old Audi JAR name" FAIL; echo "$out" | grep -E 'old jar|Navigation'; }
+rm -f "$MOD_PATH"/Backup/ClusterIntegration_v0034_beta2_candidate_90d0b76_aa.jar.backup.*   # A2 counts jar backups
 echo "=== A2: re-run is idempotent (no stub churn)"
 sleep 1; out=$(run)
 echo "$out" | grep -q "skip identical:    $STUB" && res "A2 stub skip identical on re-run" PASS || res "A2 stub skip identical" FAIL
@@ -216,7 +221,7 @@ echo "$out" | grep -q '^UNKNOWN' && res "L signature check: UNKNOWN without the 
 rm -rf /mnt/app /fs /ifs "$SCR/jarsrc" "$SCR/refl" /tmp/gal_preload.log
 echo "=== M: reinstall.sh runs the installer from its own folder"
 setup MH2p_ER_AUG35_P2873 aa aa ""; unset MOD_PATH; out=$(cd / && "$M" "$SCR/fakesd/Mods/ClusterIntegration/Update/reinstall.sh" 2>&1); rc=$?
-[[ $rc == 0 && -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_v0034_beta2_candidate_90d0b76_aa.jar ]] && echo "$out" | grep -q 'Backups:' && res "M reinstall.sh installs without MOD_PATH" PASS || res "M reinstall.sh" "FAIL (rc=$rc)"
+[[ $rc == 0 && -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_Navigation.jar ]] && echo "$out" | grep -q 'Backups:' && res "M reinstall.sh installs without MOD_PATH" PASS || res "M reinstall.sh" "FAIL (rc=$rc)"
 rm -rf /mnt/app /fs /ifs "$SCR/jarsrc" /tmp/gal_preload.log
 echo "=== N: FAT-like backup timestamps must not fail verification"
 setup MH2p_ER_AUG35_P2873 aa aa ""; printf 'GAL_CLUSTER_LOG=1\n' > "$SCR/fakesd/Mods/ClusterIntegration/gal_env.txt"; run >/dev/null
@@ -370,8 +375,79 @@ printf 'cockpit_size=1920X722\ndaemon_log=1\n' > "$SF"; out=$(run)
 [[ "$(cat $DS 2>/dev/null)" == 'xres=1920 yres=722' && -f $AC/daemon_verbose ]] && echo "$out" | grep -q 'cockpit size:      xres=1920 yres=722 (cockpit_size in settings.txt' && res "S cockpit_size and daemon_log from settings.txt" PASS || { res "S cockpit_size, daemon_log" FAIL; echo "$out" | grep -E 'cockpit size|daemon log'; }
 printf 'cockpit_size=32x722\n' > "$SF"; out=$(run)
 [[ ! -f $DS ]] && echo "$out" | grep -q 'cockpit size:      WARN cockpit_size=32x722 in settings.txt is out of range' && res "S a cockpit size out of range is refused" PASS || { res "S cockpit size out of range" FAIL; echo "$out" | grep 'cockpit size'; }
+TA=$AC/turn_anim
+printf 'turn_animation=1\n' > "$SF"; out=$(run)
+[[ ! -f $TA && ! -f $AC/maneuver_render ]] && echo "$out" | grep -q 'turn animation:    ignored (no Audi navigation on this unit: /mnt/app/navigation/libarcore.so is missing)' && res "S turn_animation without Audi's libarcore.so: ignored" PASS || { res "S turn_animation without libarcore" FAIL; echo "$out" | grep 'turn animation'; }
+: > $NV/libarcore.so; out=$(run)
+[[ "$(cat $TA 2>/dev/null)" == 300 && -x $AC/maneuver_render && -x $AC/turn_anim.sh && -f $AC/flag_atlas.rgba ]] && echo "$out" | grep -q 'turn animation:    ON from 300 m' && res "S turn_animation=1: renderer, watcher and switch from 300 m installed" PASS || { res "S turn_animation=1" FAIL; ls $AC; echo "$out" | grep 'turn animation'; }
+printf 'turn_animation=450\n' > "$SF"; out=$(run)
+[[ "$(cat $TA 2>/dev/null)" == 450 ]] && echo "$out" | grep -q "skip identical:    $AC/maneuver_render" && res "S turn_animation=450: only the distance changes" PASS || { res "S turn_animation=450" FAIL; echo "$out" | grep -E 'turn animation|maneuver_render'; }
+printf 'turn_animation=99999\n' > "$SF"; out=$(run)
+[[ "$(cat $TA 2>/dev/null)" == 300 ]] && echo "$out" | grep -q 'turn animation:    WARN turn_animation=99999 is not 1 or 20 to 5000 metres, 300 taken' && res "S a distance out of range: 300 m" PASS || { res "S turn_animation out of range" FAIL; echo "$out" | grep 'turn animation'; }
+# since beta 6 the turn animation is on without a line, where the box or the head-up display's arrow is
+rm -f "$SF"; out=$(run)
+[[ "$(cat $TA 2>/dev/null)" == 300 && -x $AC/maneuver_render && -f $AC/komo_rename ]] && echo "$out" | grep -q 'turn animation:    ON from 300 m (on by default, turn_animation=0 in settings.txt turns it off' && echo "$out" | grep -q 'window names:      ON' && res "S no settings.txt: the turn animation is on by default, Audi's windows get their other names" PASS || { res "S turn animation by default" FAIL; ls $AC; echo "$out" | grep -E 'turn animation|window names'; }
+printf 'turn_animation_rename=0\n' > "$SF"; out=$(run)
+[[ "$(cat $TA 2>/dev/null)" == 300 && ! -f $AC/komo_rename ]] && echo "$out" | grep -q 'window names:      OFF (turn_animation_rename=0' && res "S turn_animation_rename=0: the animation stays, Audi's windows keep their names" PASS || { res "S turn_animation_rename=0" FAIL; ls $AC; echo "$out" | grep -E 'turn animation|window names'; }
+printf 'turn_box=0\nhud_navigation=0\n' > "$SF"; out=$(run)
+[[ ! -f $TA && ! -f $AC/maneuver_render && ! -f $AC/komo_rename ]] && echo "$out" | grep -q 'turn animation:    OFF (on by default with turn_box or hud_navigation' && res "S box and head-up display off: no turn animation by default" PASS || { res "S turn animation without box and head-up display" FAIL; ls $AC; echo "$out" | grep -E 'turn animation|window names'; }
+printf 'turn_box=0\nhud_navigation=1\n' > "$SF"; out=$(run)
+[[ "$(cat $TA 2>/dev/null)" == 300 && -x $AC/maneuver_render ]] && res "S head-up display alone: the turn animation is on by default" PASS || { res "S turn animation with the head-up display alone" FAIL; ls $AC; echo "$out" | grep 'turn animation'; }
+printf 'turn_animation=0\n' > "$SF"; out=$(run)
+[[ ! -f $TA && ! -f $AC/maneuver_render && ! -f $AC/turn_anim.sh && ! -f $AC/flag_atlas.rgba ]] && ls "$MOD_PATH"/Backup/maneuver_render.backup.* >/dev/null 2>&1 && res "S turn_animation=0: switch and files out, the renderer kept in Backup/" PASS || { res "S turn_animation=0" FAIL; ls $AC; echo "$out" | grep -E 'turn animation|remove animation'; }
+rm -f $NV/libarcore.so
 navsetup MH2p_ER_AUG35_P2718 4 47516812; standin; printf 'turn_box=1\nturn_box_on_map=0\ndestination_flag=1\n' > "$SF"; out=$(run)
 echo "$out" | grep -q 'nav box:           ignored (turn_box works on Audi software P2711 and P2873 only' && echo "$out" | grep -q 'carplay turns:     OFF' && noswitch && cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && res "S another Audi software: the box from settings.txt is ignored, nothing changed" PASS || { res "S P2718" FAIL; echo "$out" | grep -E 'nav box|carplay turns'; }
+# carplay_park_sensors: its own jar next to the Audi JAR, only on P2711/P2873
+PJ=/mnt/app/eso/hmi/lsd/jars/ClusterIntegration_ParkSensors.jar
+printf 'carplay_park_sensors=1\n' > "$SF"; out=$(run)
+echo "$out" | grep -q 'carplay parking:   ignored (carplay_park_sensors works on Audi software P2711 and P2873 only, this is oem=AU sw=2718)' && [[ ! -f $PJ ]] && res "S carplay_park_sensors on another Audi software: ignored, no jar" PASS || { res "S parking on P2718" FAIL; echo "$out" | grep 'carplay parking'; }
+rm -f "$SF"; out=$(run)
+echo "$out" | grep -q 'carplay parking:   OFF (works on Audi software P2711 and P2873 only)' && [[ ! -f $PJ ]] && res "S another Audi software without a word: parking rule off, no jar" PASS || { res "S parking default on P2718" FAIL; echo "$out" | grep 'carplay parking'; }
+navsetup MH2p_ER_AUG35_P2711 4 47516812; standin; rm -f "$SF"; out=$(run)
+echo "$out" | grep -q 'carplay parking:   ON (CarPlay stays beside' && cmp -s $PJ "$MOD_PATH/audi/ClusterIntegration_ParkSensors.jar" && [[ -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_Navigation.jar ]] && res "S parking rule on by default on P2711: parking jar installed next to the Audi JAR" PASS || { res "S parking on" FAIL; echo "$out" | grep -E 'carplay parking|remove old jar'; ls /mnt/app/eso/hmi/lsd/jars; }
+out=$(run)
+[[ -f $PJ ]] && ! echo "$out" | grep -q "remove old jar:    $PJ" && echo "$out" | grep -q "skip identical:    $PJ" && res "S parking jar kept on the next run (not taken for an old jar)" PASS || { res "S parking jar kept" FAIL; echo "$out" | grep -E 'carplay parking|old jar|ParkSensors'; }
+printf 'carplay_park_sensors=0\n' > "$SF"; out=$(run)
+[[ ! -f $PJ ]] && echo "$out" | grep -q "carplay parking:   removed $PJ" && ls "$MOD_PATH"/Backup/ClusterIntegration_ParkSensors.jar.backup.* >/dev/null 2>&1 && res "S carplay_park_sensors=0: jar removed with a backup" PASS || { res "S parking off removes" FAIL; echo "$out" | grep 'carplay parking'; }
+out=$(run)
+[[ ! -f $PJ ]] && echo "$out" | grep -q "carplay parking:   OFF (carplay_park_sensors=0; Audi's rule" && res "S carplay_park_sensors=0 on the next run: said so, no jar" PASS || { res "S parking off said" FAIL; echo "$out" | grep 'carplay parking'; }
+rm -f "$SF"; touch "$SD/park_sensors.txt"; out=$(run)
+[[ -f $PJ ]] && echo "$out" | grep -q 'carplay parking:   ON (CarPlay stays beside' && res "S park_sensors.txt on the card counts like the key" PASS || { res "S park_sensors.txt" FAIL; echo "$out" | grep 'carplay parking'; }
+mv "$MOD_PATH/audi/ClusterIntegration_ParkSensors.jar" "$SCR/pj.keep"; out=$(run)
+[[ ! -f $PJ ]] && echo "$out" | grep -q 'carplay parking:   ignored (ClusterIntegration_ParkSensors.jar is not on the card)' && echo "$out" | grep -q "carplay parking:   removed $PJ" && res "S jar missing on the card: rule ignored, installed jar removed" PASS || { res "S parking jar missing on card" FAIL; echo "$out" | grep 'carplay parking'; }
+mv "$SCR/pj.keep" "$MOD_PATH/audi/ClusterIntegration_ParkSensors.jar"; out=$(run); [[ -f $PJ ]] || res "S precondition: parking jar back" FAIL
+# park_auto_camera: a marker next to the daemon, only with the parking jar
+AM=/mnt/app/eso/bin/apps/cluster/park_auto_camera
+[[ ! -f $AM ]] && echo "$out" | grep -q 'park camera:       OFF (park_auto_camera=1 brings the camera' && res "S automatic camera off by default: said so, no marker" PASS || { res "S automatic camera default" FAIL; echo "$out" | grep 'park camera'; }
+printf 'park_auto_camera=1\n' > "$SF"; out=$(run)
+[[ -f $AM && -f $PJ ]] && echo "$out" | grep -q 'park camera:       ON (camera instead' && res "S park_auto_camera=1 (park_sensors.txt on the card): marker installed" PASS || { res "S park_auto_camera=1" FAIL; echo "$out" | grep 'park camera'; }
+out=$(run)
+[[ -f $AM ]] && echo "$out" | grep -q 'park camera:       ON (camera instead' && res "S automatic camera kept on the next run" PASS || { res "S automatic camera next run" FAIL; echo "$out" | grep 'park camera'; }
+printf 'park_auto_camera=0\n' > "$SF"; out=$(run)
+[[ ! -f $AM && -f $PJ ]] && echo "$out" | grep -q "park camera:       OFF (removed $AM)" && res "S park_auto_camera=0: marker removed, parking jar stays" PASS || { res "S park_auto_camera=0" FAIL; echo "$out" | grep 'park camera'; }
+rm -f "$SF"; touch "$SD/park_auto_camera.txt"; out=$(run)
+[[ -f $AM ]] && echo "$out" | grep -q 'park camera:       ON (camera instead' && res "S park_auto_camera.txt on the card counts like the key" PASS || { res "S park_auto_camera.txt" FAIL; echo "$out" | grep 'park camera'; }
+printf 'carplay_park_sensors=0\n' > "$SF"; out=$(run)
+[[ ! -f $AM && ! -f $PJ ]] && echo "$out" | grep -q 'park camera:       ignored (park_auto_camera needs carplay_park_sensors=1 and its jar)' && echo "$out" | grep -q "park camera:       OFF (removed $AM)" && res "S automatic camera without the parking rule: refused, marker removed" PASS || { res "S automatic camera without the rule" FAIL; echo "$out" | grep 'park'; }
+printf 'park_auto_camera=1\n' > "$SF"; out=$(run)
+[[ -f $AM && -f $PJ ]] || res "S precondition: automatic camera back on" FAIL
+rm -f "$SD/park_sensors.txt" "$SD/park_auto_camera.txt" "$MOD_PATH/Backup/manifest.txt"; "$M" "$MOD_PATH/uninstall.sh" >/dev/null 2>&1
+[[ ! -f $PJ ]] && res "S uninstall removes the parking jar (no manifest)" PASS || res "S uninstall parking jar" FAIL
+[[ ! -f $AM ]] && res "S uninstall removes the automatic camera marker" PASS || res "S uninstall automatic camera marker" FAIL
+# carplay_phone: its own jar next to the Audi JAR, on by default on P2711/P2873 only
+FJ=/mnt/app/eso/hmi/lsd/jars/ClusterIntegration_Phone.jar
+rm -f "$SF"; out=$(run)
+[[ -f $FJ ]] && cmp -s $FJ "$MOD_PATH/audi/ClusterIntegration_Phone.jar" && echo "$out" | grep -q 'carplay phone:     ON (' && res "S carplay phone on by default on P2711: its jar next to the Audi JAR" PASS || { res "S carplay phone default on" FAIL; echo "$out" | grep 'carplay phone'; }
+out=$(run)
+[[ -f $FJ ]] && ! echo "$out" | grep -q "remove old jar:    $FJ" && echo "$out" | grep -q "skip identical:    $FJ" && res "S phone jar kept on the next run (not taken for an old jar)" PASS || { res "S phone jar kept" FAIL; echo "$out" | grep -E 'carplay phone|old jar|Phone.jar'; }
+printf 'carplay_phone=0\n' > "$SF"; out=$(run)
+[[ ! -f $FJ ]] && echo "$out" | grep -q "carplay phone:     removed $FJ" && ls "$MOD_PATH"/Backup/ClusterIntegration_Phone.jar.backup.* >/dev/null 2>&1 && res "S carplay_phone=0: phone jar removed with a backup" PASS || { res "S carplay_phone=0" FAIL; echo "$out" | grep 'carplay phone'; }
+navsetup MH2p_ER_AUG35_P2718 4 47516812; standin; rm -f "$SF"; out=$(run)
+[[ ! -f $FJ ]] && ! echo "$out" | grep -q 'carplay phone:     ON' && res "S another Audi software: no phone jar by default" PASS || { res "S phone on P2718 default" FAIL; echo "$out" | grep 'carplay phone'; }
+printf 'carplay_phone=1\n' > "$SF"; out=$(run)
+echo "$out" | grep -q 'carplay phone:     ignored (carplay_phone works on Audi software P2711 and P2873 only, this is oem=AU sw=2718)' && [[ ! -f $FJ ]] && res "S carplay_phone=1 on another Audi software: ignored, no jar" PASS || { res "S phone on P2718" FAIL; echo "$out" | grep 'carplay phone'; }
+rm -f "$SF"
 rm -rf /mnt/app /fs /ifs "$SCR/jarsrc" "$SCR/wd.orig" /tmp/gal_preload.log /tmp/settings_pwn
 echo "=== O: gal wrapper starts the cluster daemon when it is missing"
 setup MH2p_ER_AUG35_P2873 aa aa ""; run >/dev/null

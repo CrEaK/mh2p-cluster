@@ -51,6 +51,8 @@
 #     carplay_turns.txt   trial, with enable_carplay_altscreen.txt: load the
 #                         turn-by-turn hook next to the map hook (wireless
 #                         CarPlay), so CarPlay turn data reaches the JAR
+#     carplay_phone.txt   the same as carplay_phone=1 (CarPlay calls in the
+#                         cockpit; on without it on Audi P2711 and P2873)
 #     hud_arrows.txt      the phone's next turn on the head-up display
 #                         (hud-feed.log in the ModKit log folder says what the
 #                         car answered); "2" in the file adds side streets.
@@ -268,10 +270,29 @@ esac
 #   hud_navigation=0|1|2    hud_arrows.txt (2 = side streets too); 1 by default
 #                           on Audi P2711 and P2873
 #   destination_flag=0|1    nav_flag.txt; on by default on Audi P2711 and P2873
+#   turn_animation=0|1|M    the turn animation in Audi's box and on the
+#                           head-up display: 1 = from 300 m before the turn,
+#                           M = from M metres (20 to 5000), 0 = off. On by
+#                           default where turn_box or hud_navigation is on by
+#                           default (Audi P2711 and P2873 with Audi's navigation)
+#   turn_animation_rename=0|1  with the turn animation: Audi's box and head-up
+#                           display windows get names the display manager
+#                           does not take (1, the default); 0 leaves them
 #   carplay_turns=0|1       carplay_turns.txt; without the key it follows
 #                           turn_box and hud_navigation
+#   carplay_phone=0|1       carplay_phone.txt; CarPlay calls in the cockpit,
+#                           on by default on Audi P2711 and P2873 (jar, and
+#                           carplay_phone.so with the CarPlay map)
+#   carplay_phone_log=0|1   carplay_phone_log.txt; the phone's logs (also on
+#                           with diag.txt), off by default
 #   cockpit_size=WxH|auto   cockpit_size.txt
 #   daemon_log=0|1          daemon_log.txt
+#   carplay_park_sensors=0|1  park_sensors.txt; on by default on Audi P2711 and
+#                           P2873 with the Audi JAR: CarPlay stays beside Audi's
+#                           sensor popup and is back after the camera
+#   park_auto_camera=0|1    park_auto_camera.txt; off by default (needs
+#                           carplay_park_sensors): camera instead of the sensor
+#                           popup when the sensors come by themselves
 #   map_* and zoom_*        the keys of altscreen_conf.txt under plain names
 SETTINGS_SRC="$MOD_ROOT/settings.txt"
 SETTINGS_STAGE="/tmp/cluster_settings.$$"
@@ -280,8 +301,9 @@ rm -f "$SETTINGS_STAGE"
 if [[ -f "$SETTINGS_SRC" ]]; then
     awk '{ sub(/\r$/, ""); sub(/#.*$/, ""); gsub(/[ \t]/, "") }
          /^$/ { next }
-         /^(carplay_map|turn_box|turn_box_on_map|destination_flag|carplay_turns|daemon_log)=[01]$/ { print; next }
+         /^(carplay_map|turn_box|turn_box_on_map|destination_flag|carplay_turns|carplay_phone|carplay_phone_log|daemon_log|carplay_park_sensors|turn_animation_rename|park_auto_camera)=[01]$/ { print; next }
          /^hud_navigation=[012]$/ { print; next }
+         /^turn_animation=[0-9]+$/ { print; next }
          /^cockpit_size=([0-9]+[xX][0-9]+|auto)$/ { print tolower($0); next }
          /^(map_area_large|map_area_small|map_area_sport_large|map_area_sport_small|map_size_mm|map_turn_card|map_arrival_line|map_speed_limit|map_ports|map_keyframe_ms|zoom_invert|zoom_restore|zoom_per_view|zoom_max|zoom_step_ms)=[0-9]+(,[0-9]+)*$/ { print; next }
          { print "BAD=" $0 }' "$SETTINGS_SRC" > "$SETTINGS_STAGE" 2>/dev/null
@@ -323,6 +345,13 @@ WANT_MAP=0;   card_switch carplay_map enable_carplay_altscreen.txt && WANT_MAP=1
 WANT_BOX=0;   card_switch turn_box nav_box.txt $NAV_DEFAULT && WANT_BOX=1
 WANT_FLAG=0;  card_switch destination_flag nav_flag.txt $NAV_DEFAULT && WANT_FLAG=1
 WANT_DLOG=0;  card_switch daemon_log daemon_log.txt && WANT_DLOG=1
+# The parking rule is on by default where it was checked (P2711, P2873);
+# PARK_ASKED tells a word from the card apart from that default.
+WANT_PARK=0;  card_switch carplay_park_sensors park_sensors.txt $NAV_DEFAULT && WANT_PARK=1
+PARK_ASKED=0; card_switch carplay_park_sensors park_sensors.txt && PARK_ASKED=1
+WANT_AUTOCAM=0; card_switch park_auto_camera park_auto_camera.txt && WANT_AUTOCAM=1
+WANT_PHONE=0; card_switch carplay_phone carplay_phone.txt $NAV_DEFAULT && WANT_PHONE=1
+WANT_PLOG=0;  card_switch carplay_phone_log carplay_phone_log.txt && WANT_PLOG=1
 # head-up display: 0 off, 1 arrow, distance and road, 2 side streets too
 WANT_HUD=$NAV_DEFAULT
 if [[ -n "${SET_hud_navigation:-}" ]]; then
@@ -441,9 +470,11 @@ if [[ "$OEM" == "AU" ]]; then
     [[ -e "$MOD_ROOT/enable_carplay.txt" || -e "$MOD_ROOT/enable_carplay_hook.txt" ]] || CARPLAY_HOOK=0
 fi
 if [[ $FULL_JAR -eq 0 ]]; then
-    AA_JAR="$(ls -1t "$MOD_PATH"/aa_only/ClusterIntegration_*_aa.jar 2>/dev/null | head -1)"
-    if [[ -z "$AA_JAR" || ! -f "$AA_JAR" ]]; then
-        print -u2 "ERROR: $MOD_PATH/aa_only/ClusterIntegration_*_aa.jar not found. Aborting before any change."
+    # The Audi JAR has a fixed name since beta 6 (before: ClusterIntegration_v0034_..._aa.jar, after
+    # the release it was derived from); an installed JAR of the old name goes with "remove old jar".
+    AA_JAR="$MOD_PATH/aa_only/ClusterIntegration_Navigation.jar"
+    if [[ ! -f "$AA_JAR" ]]; then
+        print -u2 "ERROR: $AA_JAR not found. Aborting before any change."
         print -u2 "       This folder is part of the Audi (_audi.zip) package and of the tracked modkit/Mods tree; it is missing when the Porsche"
         print -u2 "       package is used with only the scripts copied over it. Extract the Audi zip to an empty card (or copy the whole"
         print -u2 "       modkit/Mods/ClusterIntegration folder), or create Mods/ClusterIntegration/enable_carplay.txt to install the full JAR instead."
@@ -664,6 +695,62 @@ if [[ "$OEM" == "AU" ]]; then
 elif [[ $sm_rc -eq 1 ]]; then
     print "WARNING: StorageMountHandler not found in this HMI image (OEM=$OEM); the mod's AndroidAuto2Subsystem needs it and the stand-in is only installed on Audi. Continuing (rollback is available)."
 fi
+# CarPlay beside the parking sensors (carplay_park_sensors, on by default on
+# P2711 and P2873 since beta 6). Audi's HighPriorityResourceTracker takes the
+# MMI screen from the phone for every parking display, also for the sensors
+# alone, which Audi shows as a popup on the right half, and with CarPlay it
+# jumps to the main menu, which is what the driver sees after the camera.
+# ClusterIntegration_ParkSensors.jar replaces only the class that subscribes
+# the tracker to the parking state: sensors alone leave CarPlay on screen,
+# camera and park assist take it as before but without the jump, so CarPlay
+# is back afterwards. The class was checked against P2711 and P2873 (same
+# code there); elsewhere it stays off. Without the jar Audi's class runs
+# unchanged.
+PARK_SRC="$MOD_PATH/audi/ClusterIntegration_ParkSensors.jar"
+PARK_DST="$JAR_DIR/${PARK_SRC##*/}"
+PARK_ON=0
+if [[ $WANT_PARK -eq 1 ]]; then
+    if [[ "$OEM" != "AU" || ( "$SOFTWARE_VERSION" != 2711 && "$SOFTWARE_VERSION" != 2873 ) ]]; then
+        print "carplay parking:   ignored (carplay_park_sensors works on Audi software P2711 and P2873 only, this is oem=$OEM sw=$SOFTWARE_VERSION)"
+    elif [[ $FULL_JAR -eq 1 ]]; then
+        [[ $PARK_ASKED -eq 1 ]] && print "carplay parking:   ignored (needs the Audi JAR; enable_carplay.txt selects the full JAR)"
+    elif [[ ! -f "$PARK_SRC" ]]; then
+        print "carplay parking:   ignored (${PARK_SRC##*/} is not on the card)"
+    else
+        PARK_ON=1
+    fi
+fi
+# CarPlay calls in the cockpit (carplay_phone, on by default on Audi P2711 and
+# P2873): the phone tab, the cockpit's call popup, the phone key, signal and
+# provider. ClusterIntegration_Phone.jar replaces the Audi phone classes this
+# needs; they were checked against P2711 and P2873 only, elsewhere it stays
+# off. Without the jar Audi's phone runs unchanged. carplay_phone.so adds the
+# iPhone's recents and mute through dio_manager; it goes in through the same
+# wrapper as the map hook, so it needs the CarPlay map.
+PHONE_JAR_SRC="$MOD_PATH/audi/ClusterIntegration_Phone.jar"
+PHONE_JAR_DST="$JAR_DIR/${PHONE_JAR_SRC##*/}"
+PHONE_SRC="$MOD_PATH/carplay_phone"
+PHONE_ON=0
+PHONE_NATIVE=0
+if [[ $WANT_PHONE -eq 1 ]]; then
+    if [[ "$OEM" != "AU" || ( "$SOFTWARE_VERSION" != 2711 && "$SOFTWARE_VERSION" != 2873 ) ]]; then
+        print "carplay phone:     ignored (carplay_phone works on Audi software P2711 and P2873 only, this is oem=$OEM sw=$SOFTWARE_VERSION)"
+    elif [[ $FULL_JAR -eq 1 ]]; then
+        print "carplay phone:     ignored (needs the Audi JAR; enable_carplay.txt selects the full JAR)"
+    elif [[ ! -f "$PHONE_JAR_SRC" ]]; then
+        print "carplay phone:     ignored (${PHONE_JAR_SRC##*/} is not on the card)"
+    else
+        PHONE_ON=1
+        if [[ $ALTSCREEN -eq 1 ]]; then
+            if [[ ! -f "$PHONE_SRC/carplay_phone.so" ]]; then
+                print -u2 "ERROR: $PHONE_SRC/carplay_phone.so not found. Aborting before any change."
+                print -u2 "       Extract the whole Audi zip to an empty card, or turn the phone off (carplay_phone=0 in settings.txt)."
+                exit 4
+            fi
+            PHONE_NATIVE=1
+        fi
+    fi
+fi
 
 BACKUP_DIR="$MOD_PATH/Backup"
 mkdir -p "$BACKUP_DIR" || {
@@ -687,7 +774,7 @@ note() { print "$RUN_TS $*" >> "$MANIFEST" 2>/dev/null; }
 note "run   install $RELEASE_VERSION"
 
 print "Slaying running processes before install..."
-for proc in cluster gal gal.real dio_manager dio_manager.real; do
+for proc in cluster gal gal.real dio_manager dio_manager.real maneuver_render; do
     slay -f "$proc" 2>/dev/null
     if [[ $? -eq 0 ]]; then
         print "slay:              $proc"
@@ -793,7 +880,7 @@ swap_binary_for_wrapper() {
 }
 
 # Java classes: on Audi without enable_carplay.txt install the Audi JAR
-# (Update/aa_only/*_aa.jar, built by modkit/build_sd_package.sh, presence
+# (Update/aa_only/ClusterIntegration_Navigation.jar, built by modkit/build_sd_package.sh, presence
 # checked in the preflight). It lacks the CarPlay DSI manager classes, so the
 # stock CarPlayDSIManager stays in charge of CarPlay and only
 # AndroidAuto2Subsystem is shadowed; that class also starts the CarPlay
@@ -815,7 +902,7 @@ fi
 # stand-in jar is handled separately below).
 typeset j
 for j in "$JAR_DIR"/ClusterIntegration_* "$JAR_DIR"/AndroidAutoCluster_*; do
-    if [[ -f "$j" && "${j##*/}" != "${NEW_JAR##*/}" && "${j##*/}" != "${STUB_DST##*/}" ]]; then
+    if [[ -f "$j" && "${j##*/}" != "${NEW_JAR##*/}" && "${j##*/}" != "${STUB_DST##*/}" && "${j##*/}" != "${PARK_DST##*/}" && "${j##*/}" != "${PHONE_JAR_DST##*/}" ]]; then
         bk="$BACKUP_DIR/${j##*/}.backup.$(ts)"
         cp -p "$j" "$bk" && rm -f "$j" && print "remove old jar:    $j -> $bk" && note "remove $j backup=$bk"
     fi
@@ -831,6 +918,34 @@ elif [[ $INSTALL_STUB -eq 0 && -f "$STUB_DST" ]]; then
     else
         print -u2 "ERROR: could not back up $STUB_DST to $bk; stand-in left in place"
     fi
+fi
+if [[ $PARK_ON -eq 1 ]]; then
+    install_file "$PARK_SRC" "$PARK_DST"
+    print "carplay parking:   ON (CarPlay stays beside Audi's sensor popup and is back after the camera, no jump to the main menu; carplay_park_sensors=0 turns it off; active after the next MMI start, PARK: lines in cluster.log)"
+elif [[ -f "$PARK_DST" ]]; then
+    bk="$BACKUP_DIR/${PARK_DST##*/}.backup.$(ts)"
+    if cp -p "$PARK_DST" "$bk"; then
+        rm -f "$PARK_DST" && print "carplay parking:   removed $PARK_DST -> $bk (Audi's rule after the next MMI start)" && note "remove $PARK_DST backup=$bk"
+    else
+        print -u2 "ERROR: could not back up $PARK_DST to $bk; left in place"
+    fi
+elif [[ $WANT_PARK -eq 0 && $NAV_DEFAULT -eq 1 ]]; then
+    print "carplay parking:   OFF (carplay_park_sensors=0; Audi's rule: the sensor popup takes the screen from CarPlay, the main menu after the camera)"
+elif [[ $WANT_PARK -eq 0 ]]; then
+    print "carplay parking:   OFF (works on Audi software P2711 and P2873 only)"
+fi
+if [[ $PHONE_ON -eq 1 ]]; then
+    install_file "$PHONE_JAR_SRC" "$PHONE_JAR_DST"
+    print "carplay phone:     ON (CarPlay calls in the cockpit: phone tab, call popup, phone key, signal; active after the next MMI start)"
+elif [[ -f "$PHONE_JAR_DST" ]]; then
+    bk="$BACKUP_DIR/${PHONE_JAR_DST##*/}.backup.$(ts)"
+    if cp -p "$PHONE_JAR_DST" "$bk"; then
+        rm -f "$PHONE_JAR_DST" && print "carplay phone:     removed $PHONE_JAR_DST -> $bk (Audi's phone after the next MMI start)" && note "remove $PHONE_JAR_DST backup=$bk"
+    else
+        print -u2 "ERROR: could not back up $PHONE_JAR_DST to $bk; left in place"
+    fi
+elif [[ $WANT_PHONE -eq 0 && "$OEM" == "AU" && ( "$SOFTWARE_VERSION" == 2711 || "$SOFTWARE_VERSION" == 2873 ) ]]; then
+    print "carplay phone:     OFF (carplay_phone=0; without the line CarPlay calls show in the cockpit)"
 fi
 # Cluster daemon: with the Audi JAR the build next to it, which posts the
 # video on displayable 62 (checked in the preflight); else the release daemon.
@@ -1127,6 +1242,27 @@ else
     print "daemon log:        OFF (daemon_log=1 in settings.txt turns it on)"
 fi
 
+# Camera instead of the sensor popup (option, park_auto_camera=1). When the
+# parking sensors come on by themselves while driving slowly, the class in
+# ClusterIntegration_ParkSensors.jar presses Audi's camera button of the
+# popup once (the same request to the parking control unit; the control
+# unit decides). It looks for the marker $CLUSTER_DIR/park_auto_camera at
+# every such moment, so it needs the parking jar (carplay_park_sensors).
+AUTOCAM_DST="$CLUSTER_DIR/park_auto_camera"
+if [[ $WANT_AUTOCAM -eq 1 && $PARK_ON -eq 1 ]]; then
+    if [[ ! -f "$AUTOCAM_DST" ]]; then
+        : > "$AUTOCAM_DST" && note "add $AUTOCAM_DST"
+    fi
+    print "park camera:       ON (camera instead of the sensor popup when the sensors come by themselves, like Audi's button in the popup; PARK: autocam lines in cluster.log)"
+else
+    [[ $WANT_AUTOCAM -eq 1 ]] && print "park camera:       ignored (park_auto_camera needs carplay_park_sensors=1 and its jar)"
+    if [[ -f "$AUTOCAM_DST" ]]; then
+        rm -f "$AUTOCAM_DST" && print "park camera:       OFF (removed $AUTOCAM_DST)" && note "remove $AUTOCAM_DST"
+    elif [[ $WANT_AUTOCAM -eq 0 ]]; then
+        print "park camera:       OFF (park_auto_camera=1 brings the camera instead of the sensor popup when the sensors come by themselves)"
+    fi
+fi
+
 # Cockpit size. The cluster daemon finds the size of the cockpit display by
 # itself, and on some cars it takes the MMI screen instead (Audi Q3 with the
 # Virtual Cockpit Plus: 1540x720 instead of 1920x722, so the picture ends at
@@ -1202,6 +1338,116 @@ else
     print "hud arrows:        OFF (trial; hud_navigation=1 in settings.txt turns it on)"
 fi
 rm -f "$HUD_STAGE"
+
+# Turn animation in Audi's box and on the head-up display (turn_animation in
+# settings.txt). On without a word from the card since beta 6, where the box
+# or the head-up display's arrow is on by default (NAV_DEFAULT) and one of the
+# two is wanted: it ran on an A6 C8 and a Q8 (P2711) and an S6 C8 (P2873), and
+# without the box and without the head-up display nothing would show it.
+# turn_animation=0 turns it off. maneuver_render (luka-dev's renderer, src/maneuver_render) holds
+# the box's window, mirrors Audi's box and shows its animation while the JAR
+# (nav/TurnAnimation) sends it the phone's turn, from the marker's distance on.
+# turn_anim.sh, started by the Persist script at every boot, keeps it running.
+# Audi only, and only where Audi's navigation brings libarcore.so (the box's
+# annotation comes from it).
+ANIM_SRC="$MOD_PATH/maneuver_render"
+ANIM_DST="$CLUSTER_DIR/turn_anim"
+ANIM_STAGE="/tmp/cluster_anim.$$"
+rm -f "$ANIM_STAGE"
+WANT_ANIM=0
+ANIM_M=300
+ANIM_ASKED=0
+if [[ -n "${SET_turn_animation:-}" ]]; then
+    ANIM_ASKED=1
+    case "$SET_turn_animation" in
+        0) ;;
+        1) WANT_ANIM=1 ;;
+        *) WANT_ANIM=1; ANIM_M=$SET_turn_animation ;;
+    esac
+elif [[ $NAV_DEFAULT -eq 1 && ( $WANT_BOX -eq 1 || $WANT_HUD -gt 0 ) ]]; then
+    WANT_ANIM=1
+fi
+ANIM_WHY=""
+if [[ $WANT_ANIM -eq 1 && ( $ANIM_M -lt 20 || $ANIM_M -gt 5000 ) ]]; then
+    print "turn animation:    WARN turn_animation=$ANIM_M is not 1 or 20 to 5000 metres, 300 taken"
+    ANIM_M=300
+fi
+if [[ $WANT_ANIM -eq 1 && "$OEM" != "AU" ]]; then
+    print "turn animation:    ignored (Audi only)"
+    WANT_ANIM=0
+elif [[ $WANT_ANIM -eq 1 && ! -f /mnt/app/navigation/libarcore.so ]]; then
+    # asked for: say that it cannot be; on by default only: simply not there
+    if [[ $ANIM_ASKED -eq 1 ]]; then
+        print "turn animation:    ignored (no Audi navigation on this unit: /mnt/app/navigation/libarcore.so is missing)"
+    else
+        ANIM_WHY="no Audi navigation on this unit: /mnt/app/navigation/libarcore.so is missing"
+    fi
+    WANT_ANIM=0
+fi
+if [[ $WANT_ANIM -eq 1 ]]; then
+    install_file "$ANIM_SRC/maneuver_render" "$CLUSTER_DIR/maneuver_render"
+    install_file "$ANIM_SRC/flag_atlas.rgba" "$CLUSTER_DIR/flag_atlas.rgba"
+    install_file "$ANIM_SRC/turn_anim.sh" "$CLUSTER_DIR/turn_anim.sh"
+    chmod 755 "$CLUSTER_DIR/maneuver_render" "$CLUSTER_DIR/turn_anim.sh" 2>/dev/null
+    print "$ANIM_M" > "$ANIM_STAGE"
+    text_same "$ANIM_STAGE" "$ANIM_DST"
+    if [[ $? -eq 0 ]]; then
+        print "skip identical:    $ANIM_DST"
+    else
+        install_file "$ANIM_STAGE" "$ANIM_DST" && chmod 644 "$ANIM_DST" 2>/dev/null
+    fi
+    if [[ $ANIM_ASKED -eq 1 ]]; then
+        print "turn animation:    ON from $ANIM_M m (Audi's box mirrored otherwise, active after the next restart; /tmp/maneuver_render.log)"
+    else
+        print "turn animation:    ON from $ANIM_M m (on by default, turn_animation=0 in settings.txt turns it off; Audi's box mirrored otherwise, active after the next restart; /tmp/maneuver_render.log)"
+    fi
+else
+    typeset an
+    for an in maneuver_render flag_atlas.rgba turn_anim.sh; do
+        if [[ -f "$CLUSTER_DIR/$an" ]]; then
+            bk="$BACKUP_DIR/$an.backup.$(ts)"
+            cp -p "$CLUSTER_DIR/$an" "$bk" && rm -f "$CLUSTER_DIR/$an" && print "remove animation:  $CLUSTER_DIR/$an -> $bk" && note "remove $CLUSTER_DIR/$an backup=$bk"
+        fi
+    done
+    [[ -f "$ANIM_DST" ]] && rm -f "$ANIM_DST" && print "turn animation:    OFF (removed $ANIM_DST)" && note "remove $ANIM_DST"
+    if [[ -n "$ANIM_WHY" ]]; then
+        print "turn animation:    OFF ($ANIM_WHY)"
+    elif [[ "${SET_turn_animation:-}" == 0 && "$OEM" == "AU" ]]; then
+        print "turn animation:    OFF (turn_animation=0 in settings.txt)"
+    elif [[ $ANIM_ASKED -eq 0 && "$OEM" == "AU" ]]; then
+        print "turn animation:    OFF (on by default with turn_box or hud_navigation on Audi software P2711 and P2873; turn_animation=1 in settings.txt asks for it)"
+    fi
+fi
+rm -f "$ANIM_STAGE"
+
+# The iPhone's recents and mute for CarPlay calls (checked in the preflight).
+# The dio_manager wrapper preloads carplay_phone.so after altscreen.so
+# whenever it is there and cluster/carplay_phone_off is not.
+PHONE_DST="$CLUSTER_DIR/carplay_phone.so"
+if [[ $PHONE_NATIVE -eq 1 ]]; then
+    install_file "$PHONE_SRC/carplay_phone.so" "$PHONE_DST"
+    chmod 755 "$PHONE_DST" 2>/dev/null
+    print "carplay phone:     recents and mute ON (carplay_phone.so in dio_manager, active after the next MMI start)"
+    [[ -f "$CLUSTER_DIR/carplay_phone_off" ]] && print "carplay phone:     WARN $CLUSTER_DIR/carplay_phone_off exists, the hook stays passive until it is deleted"
+else
+    if [[ -f "$PHONE_DST" ]]; then
+        bk="$BACKUP_DIR/carplay_phone.so.backup.$(ts)"
+        cp -p "$PHONE_DST" "$bk" && rm -f "$PHONE_DST" && print "remove phone:      $PHONE_DST -> $bk" && note "remove $PHONE_DST backup=$bk"
+    fi
+    [[ $PHONE_ON -eq 1 ]] && print "carplay phone:     recents and mute OFF (they need the CarPlay map: carplay_map=1 or enable_carplay_altscreen.txt)"
+fi
+# The phone's logs (carplay-phone.log in the ModKit log folder from the JAR,
+# /tmp/carplay_phone.log from carplay_phone.so): only while this marker is
+# there, set by carplay_phone_log=1 or diag.txt.
+PHONE_LOG="$CLUSTER_DIR/carplay_phone_log"
+if [[ $PHONE_ON -eq 1 && ( $WANT_PLOG -eq 1 || -e "$MOD_ROOT/diag.txt" ) ]]; then
+    if [[ ! -f "$PHONE_LOG" ]]; then
+        : > "$PHONE_LOG" && chmod 644 "$PHONE_LOG" && note "add $PHONE_LOG"
+    fi
+    print "carplay phone:     log ON (carplay-phone.log in the ModKit log folder, /tmp/carplay_phone.log; active after the next MMI start)"
+elif [[ -f "$PHONE_LOG" ]]; then
+    rm -f "$PHONE_LOG" && print "carplay phone:     log OFF (removed $PHONE_LOG)" && note "remove $PHONE_LOG"
+fi
 
 # CarPlay turn data next to the cockpit map, trial. With the map hook
 # installed the dio_manager wrapper preloads only altscreen.so, so the
@@ -1321,6 +1567,26 @@ if [[ -f "$MOD_PATH/navhook/navhook.sh" ]]; then
             print "hud scene:         OFF (the navigation hook could not be installed, see the nav box lines above; the display keeps the street name)"
         fi
     fi
+    # komo_rename: with the turn animation the hook gives Audi's box and
+    # head-up display windows the names "A20" and "A60" (src/navhook/
+    # id_rename.h). The display manager takes a window only under a number, so
+    # the renderer's windows "20" and "60" are the only ones it shows and
+    # Audi's cannot take the place back. Needs the hook and the animation: the
+    # hook looks at the marker turn_anim as well and renames nothing without
+    # it. turn_animation_rename=0 in settings.txt leaves Audi's names.
+    if [[ $NAVHOOK_ON -eq 1 && $WANT_ANIM -eq 1 && "${SET_turn_animation_rename:-1}" != 0 ]]; then
+        if [[ ! -f "$CLUSTER_DIR/komo_rename" ]]; then
+            : > "$CLUSTER_DIR/komo_rename" && note "add $CLUSTER_DIR/komo_rename"
+        fi
+        print "window names:      ON (trial; Audi's box and head-up display windows are named A20 and A60, the animation's windows stay in place; active after the next MMI start)"
+    else
+        [[ -f "$CLUSTER_DIR/komo_rename" ]] && rm -f "$CLUSTER_DIR/komo_rename" && print "window names:      removed $CLUSTER_DIR/komo_rename" && note "remove $CLUSTER_DIR/komo_rename"
+        if [[ $NAVHOOK_ON -eq 1 && $WANT_ANIM -eq 1 ]]; then
+            print "window names:      OFF (turn_animation_rename=0: Audi's windows keep their names, the animation takes its place back when Audi's window returns)"
+        fi
+    fi
+else
+    [[ -f "$CLUSTER_DIR/komo_rename" ]] && rm -f "$CLUSTER_DIR/komo_rename" && print "window names:      removed $CLUSTER_DIR/komo_rename" && note "remove $CLUSTER_DIR/komo_rename"
 fi
 
 # The ModKit's start at boot. After the mods the ModKit puts its own script in

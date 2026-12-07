@@ -108,6 +108,9 @@ public final class CarPlayMapSwitch implements Runnable {
         if (first || video != lastVideo) {
             lastVideo = video;
             CarPlayMapSetting.fireMenu();
+            if (video) {
+                TurnBoxSetting.videoStarted();  /* the phone's own turn card, as the menu's second row says */
+            }
         }
         boolean want = enabled && video && !videoModeFailed;
         if (first || want != applied || enabled != lastEnabled) {
@@ -132,11 +135,11 @@ public final class CarPlayMapSwitch implements Runnable {
     /* true when the integration will start the video, never the mirror */
     private boolean forceVideoMode() {
         try {
-            Class c = integration.getClass();
-            Field mode = c.getDeclaredField("mirrorMode");
+            /* the fields are the shipped integration's: AndroidAuto2Subsystem constructs a subclass (FarDistanceCarPlay) */
+            Field mode = field(integration, "mirrorMode");
             Field[] f = new Field[] {
-                c.getDeclaredField("mirrorZoomX"), c.getDeclaredField("mirrorZoomY"),
-                c.getDeclaredField("mirrorPanX"), c.getDeclaredField("mirrorPanY")
+                field(integration, "mirrorZoomX"), field(integration, "mirrorZoomY"),
+                field(integration, "mirrorPanX"), field(integration, "mirrorPanY")
             };
             float[] want = new float[] { 1.0f, 1.0f, 0.0f, 0.0f };
             mode.setAccessible(true);
@@ -163,6 +166,17 @@ public final class CarPlayMapSwitch implements Runnable {
             CarPlayMapSetting.log("Carplay Map: cannot set the video mode, cockpit keeps the Audi map: " + t);
             return false;
         }
+    }
+
+    /* a field declared by the object's class or one of its superclasses */
+    static Field field(Object o, String name) throws NoSuchFieldException {
+        for (Class c = o.getClass(); c != null; c = c.getSuperclass()) {
+            try {
+                return c.getDeclaredField(name);
+            } catch (NoSuchFieldException e) {
+            }
+        }
+        throw new NoSuchFieldException(name);
     }
 
     private static String ownerName(int o) {

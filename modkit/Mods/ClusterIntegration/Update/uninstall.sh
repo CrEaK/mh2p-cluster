@@ -84,6 +84,11 @@ if [[ -f /mnt/ota/modkit/carplay_map.txt ]]; then
     mount -uw /mnt/ota 2>/dev/null
     rm -f /mnt/ota/modkit/carplay_map.txt && print "remove:            /mnt/ota/modkit/carplay_map.txt"
 fi
+# The "Turn Box on Map" setting of the same menu (TurnBoxSetting).
+if [[ -f /mnt/ota/modkit/turn_box_on_map.txt ]]; then
+    mount -uw /mnt/ota 2>/dev/null
+    rm -f /mnt/ota/modkit/turn_box_on_map.txt && print "remove:            /mnt/ota/modkit/turn_box_on_map.txt"
+fi
 # The CarPlay map zoom the altScreen hook keeps across restarts (zoom_restore).
 if [[ -f /mnt/ota/modkit/altscreen_zoom.txt ]]; then
     mount -uw /mnt/ota 2>/dev/null
@@ -155,14 +160,26 @@ backup_and_remove "$CLUSTER_DIR/cluster_config.json"
 # optional per-car tuning file, kept in Backup/ like the rest. The packet
 # filter rule for TCP 6031 is gone after the next restart.
 backup_and_remove "$CLUSTER_DIR/altscreen.so"
+[[ -f "$CLUSTER_DIR/carplay_phone.so" ]] && backup_and_remove "$CLUSTER_DIR/carplay_phone.so"
+[[ -f "$CLUSTER_DIR/carplay_phone_off" ]] && rm -f "$CLUSTER_DIR/carplay_phone_off" && print "remove:            $CLUSTER_DIR/carplay_phone_off" && note "remove $CLUSTER_DIR/carplay_phone_off"
+[[ -f "$CLUSTER_DIR/carplay_phone_nomute" ]] && rm -f "$CLUSTER_DIR/carplay_phone_nomute" && print "remove:            $CLUSTER_DIR/carplay_phone_nomute" && note "remove $CLUSTER_DIR/carplay_phone_nomute"
+[[ -f "$CLUSTER_DIR/carplay_phone_log" ]] && rm -f "$CLUSTER_DIR/carplay_phone_log" && print "remove:            $CLUSTER_DIR/carplay_phone_log" && note "remove $CLUSTER_DIR/carplay_phone_log"
 backup_and_remove "$CLUSTER_DIR/altscreen_pf.sh"
 [[ -f "$CLUSTER_DIR/altscreen.conf" ]] && backup_and_remove "$CLUSTER_DIR/altscreen.conf"
 [[ -f "$CLUSTER_DIR/altscreen_off" ]] && rm -f "$CLUSTER_DIR/altscreen_off" && print "remove:            $CLUSTER_DIR/altscreen_off" && note "remove $CLUSTER_DIR/altscreen_off"
 [[ -f "$CLUSTER_DIR/diag_mode" ]] && rm -f "$CLUSTER_DIR/diag_mode" && print "remove:            $CLUSTER_DIR/diag_mode" && note "remove $CLUSTER_DIR/diag_mode"
 [[ -f "$CLUSTER_DIR/daemon_verbose" ]] && rm -f "$CLUSTER_DIR/daemon_verbose" && print "remove:            $CLUSTER_DIR/daemon_verbose" && note "remove $CLUSTER_DIR/daemon_verbose"
+[[ -f "$CLUSTER_DIR/park_auto_camera" ]] && rm -f "$CLUSTER_DIR/park_auto_camera" && print "remove:            $CLUSTER_DIR/park_auto_camera" && note "remove $CLUSTER_DIR/park_auto_camera"
 [[ -f "$CLUSTER_DIR/daemon_size" ]] && rm -f "$CLUSTER_DIR/daemon_size" && print "remove:            $CLUSTER_DIR/daemon_size" && note "remove $CLUSTER_DIR/daemon_size"
 [[ -f "$CLUSTER_DIR/carplay_turns" ]] && rm -f "$CLUSTER_DIR/carplay_turns" && print "remove:            $CLUSTER_DIR/carplay_turns" && note "remove $CLUSTER_DIR/carplay_turns"
 [[ -f "$CLUSTER_DIR/hud_feed" ]] && rm -f "$CLUSTER_DIR/hud_feed" && print "remove:            $CLUSTER_DIR/hud_feed" && note "remove $CLUSTER_DIR/hud_feed"
+# Turn animation (turn_animation): the marker first, so turn_anim.sh does not
+# start the renderer again, then the renderer and its files.
+[[ -f "$CLUSTER_DIR/turn_anim" ]] && rm -f "$CLUSTER_DIR/turn_anim" && print "remove:            $CLUSTER_DIR/turn_anim" && note "remove $CLUSTER_DIR/turn_anim"
+slay -f maneuver_render 2>/dev/null
+[[ -f "$CLUSTER_DIR/maneuver_render" ]] && backup_and_remove "$CLUSTER_DIR/maneuver_render"
+[[ -f "$CLUSTER_DIR/flag_atlas.rgba" ]] && backup_and_remove "$CLUSTER_DIR/flag_atlas.rgba"
+[[ -f "$CLUSTER_DIR/turn_anim.sh" ]] && backup_and_remove "$CLUSTER_DIR/turn_anim.sh"
 # The navigation hook (nav_box.txt): the dependency comes out of the
 # navigation's libwatchdog.so first, then dog.so goes (navhook/navhook.sh).
 if [[ -f "$MOD_PATH/navhook/navhook.sh" ]]; then
@@ -176,6 +193,7 @@ fi
 [[ -f "$CLUSTER_DIR/komo_hook" ]] && rm -f "$CLUSTER_DIR/komo_hook" && print "remove:            $CLUSTER_DIR/komo_hook" && note "remove $CLUSTER_DIR/komo_hook"
 [[ -f "$CLUSTER_DIR/komo_tab" ]] && rm -f "$CLUSTER_DIR/komo_tab" && print "remove:            $CLUSTER_DIR/komo_tab" && note "remove $CLUSTER_DIR/komo_tab"
 [[ -f "$CLUSTER_DIR/komo_dest" ]] && rm -f "$CLUSTER_DIR/komo_dest" && print "remove:            $CLUSTER_DIR/komo_dest" && note "remove $CLUSTER_DIR/komo_dest"
+[[ -f "$CLUSTER_DIR/komo_rename" ]] && rm -f "$CLUSTER_DIR/komo_rename" && print "remove:            $CLUSTER_DIR/komo_rename" && note "remove $CLUSTER_DIR/komo_rename"
 [[ -f "$CLUSTER_DIR/komo_hook.so" ]] && rm -f "$CLUSTER_DIR/komo_hook.so" && print "remove:            $CLUSTER_DIR/komo_hook.so" && note "remove $CLUSTER_DIR/komo_hook.so"
 
 typeset j

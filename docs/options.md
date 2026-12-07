@@ -19,12 +19,18 @@ Copy `settings.example.txt` to `settings.txt`, remove the `#` in front of a line
 |---|---|---|
 | `carplay_map` | `1` on, `0` off | CarPlay map in the cockpit (the iPhone's instrument-cluster video). On in the package. |
 | `turn_box` | `1` on, `0` off | P2711 and P2873, on by default there: the phone's next turn in Audi's own cockpit box. Installs a hook in the navigation process. |
-| `turn_box_on_map` | `0` (default), `1` | With `turn_box`: `0` = the box makes way while the cockpit shows the phone's map (CarPlay or Android Auto) and is there in the other tabs, `1` = the box in every tab. |
+| `turn_box_on_map` | `0` (default), `1` | With `turn_box`: `0` = the box makes way while the cockpit shows the phone's map (CarPlay or Android Auto) and is there in the other tabs, `1` = the box in every tab. The cockpit menu's row **Turn Box on Map** switches the same thing while driving and wins once it was used (it then also asks CarPlay to leave its turn card and arrival line out). |
 | `hud_navigation` | `0`, `1`, `2` | The phone's next turn on the head-up display. On P2711 and P2873 with arrow and distance (same hook as the box) and `1` by default; elsewhere off by default, and `1` gives the street name only. `2` also hands on the other roads of the junction, which Audi draws as short stubs around the arrow (untested on a car). |
 | `destination_flag` | `1` on, `0` off | With `turn_box` or `hud_navigation` on P2711 and P2873, on by default there: Audi's picture with the flag for the last 200 m. |
+| `turn_animation` | `1` where `turn_box` or `hud_navigation` is on by default (Audi P2711 and P2873 with Audi's navigation), `0`, metres | The phone's next turn as an animation (junction, filling arrow, "in 150 m") in Audi's box and on the head-up display, from 300 m before the turn (`1`) or from the given distance (20 to 5000). Otherwise they show Audi's own picture. `0` turns it off. Audi with its navigation only. |
 | `carplay_turns` | `1`, `0` | CarPlay's turn data for the box and the head-up display. Comes by itself with `turn_box` or `hud_navigation`; the key only overrules that. |
+| `carplay_phone` | `1` on, `0` off | P2711 and P2873 with the Audi JAR, on by default there: CarPlay calls in the cockpit's phone tab (the call with its name; answer, hang up and mute there and with the steering-wheel key), the cockpit's call popup with "mute ringtone", and the iPhone's signal and provider instead of Audi's note. Installs `ClusterIntegration_Phone.jar`; without it Audi's phone classes run unchanged. With `carplay_map` also `carplay_phone.so` in `dio_manager`: the iPhone's recents in the cockpit's call list (choosing one calls it through CarPlay) and mute for wireless CarPlay (iAP2 `MuteStatusUpdate`). Over SSH: `carplay_phone_off` next to the daemon keeps `carplay_phone.so` passive, `carplay_phone_nomute` turns off its mute only, `/tmp/carplay_popup_off` keeps the call popup away until the next restart. |
 | `cockpit_size` | `1920x722`, `auto` | A fixed size for cars where the picture ends too early (Q3 with the Virtual Cockpit Plus). |
 | `daemon_log` | `1` on, `0` off | The cluster daemon writes a detailed log (`cluster_daemon.log`). |
+| `carplay_phone_log` | `1` on, `0` off (default) | With `carplay_phone`: the phone's detailed logs, `carplay-phone.log` in the ModKit log folder and `/tmp/carplay_phone.log`. `diag.txt` turns them on as well. Marker `cluster/carplay_phone_log`. |
+| `turn_animation_rename` | `1` (default), `0` | For special cases, with `turn_animation` (only when asked for it in an issue): the navigation hook gives Audi's own box and head-up display windows the names `A20` and `A60`, which the display manager does not take, so the animation's windows stay in place. `0` leaves Audi's names; the animation then takes its place back whenever Audi's window returns. Marker `cluster/komo_rename`. |
+| `carplay_park_sensors` | `1` on, `0` off | P2711 and P2873 with the Audi JAR, on by default there: CarPlay stays on the MMI beside Audi's parking-sensor popup instead of making way for Audi's menu. Camera, park assist and manoeuvre assist take the screen as before; after switching from the camera to the sensors, CarPlay comes back after 2 s. When the camera closes, the MMI shows CarPlay again instead of Audi's main menu. Installs `ClusterIntegration_ParkSensors.jar`; `0` removes it and Audi's rule applies. |
+| `park_auto_camera` | `1` on, `0` off (default) | Option, needs `carplay_park_sensors`: when the parking sensors come on by themselves while driving slowly, Audi's camera button in the popup is pressed once for you (the parking control unit decides). |
 
 The hook in the navigation process is written for the two builds of the navigation program it knows (P2711, P2873). On any other build the installer says so and changes nothing there.
 
@@ -63,7 +69,7 @@ These stay files of their own; they are no setting.
 
 ## The single files from before
 
-They keep working wherever `settings.txt` does not name the same thing. Most are empty files whose name is the switch. For what is on by default (the CarPlay map in the package; turn box, head-up display and flag on P2711 and P2873) taking the file away turns nothing off: set the line in `settings.txt` to `0`.
+They keep working wherever `settings.txt` does not name the same thing. Most are empty files whose name is the switch. For what is on by default (the CarPlay map in the package; turn box, head-up display, flag and CarPlay calls on P2711 and P2873) taking the file away turns nothing off: set the line in `settings.txt` to `0`.
 
 | File | Same as | Since |
 |---|---|---|
@@ -74,8 +80,12 @@ They keep working wherever `settings.txt` does not name the same thing. Most are
 | `hud_arrows.txt` (a `2` as the first character: with the junction's other roads) | `hud_navigation=1` or `2` | beta 5 |
 | `nav_flag.txt` | `destination_flag=1` | beta 5 |
 | `carplay_turns.txt` | `carplay_turns=1` | beta 5 |
+| `carplay_phone.txt` | `carplay_phone=1` | beta 6 |
 | `cockpit_size.txt` (one line `WIDTHxHEIGHT`) | `cockpit_size=` | beta 5 |
 | `daemon_log.txt` | `daemon_log=1` | upstream fork |
+| `carplay_phone_log.txt` | `carplay_phone_log=1` | beta 6 |
+| `park_sensors.txt` | `carplay_park_sensors=1` | test packages (on by default since beta 6) |
+| `park_auto_camera.txt` | `park_auto_camera=1` | test packages |
 
 ## Android Auto: `config_overrides.txt` and `gal_env.txt`
 

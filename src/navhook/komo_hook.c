@@ -55,6 +55,18 @@
  *                   scene (on_guidance_stopped, slot 14); the renderer then
  *                   reports "not visible" and the cockpit hides the box
  *
+ * Audi's own start (navhook8). Starting Audi's navigation while the phone
+ * guides makes iOS end the phone's guidance, a few seconds after Audi's
+ * navigation began its own (S6, P2873, 2026-12-06: Audi's data from 1521 s,
+ * the phone's end at 1525 s). The "no file" step then stopped Audi's guidance
+ * that had just begun, in both views, and the head-up display stayed out of
+ * its guidance until the route was started a second time. on_guidance_started
+ * and on_guidance_stopped are reached only through the vtable (no direct
+ * call, no thunk in either build), and this library calls the originals
+ * directly, so a call through slots 13 and 14 is the navigation's own. Both
+ * slots are hooked: a phone stop within AUDI_TAKES_MS of the navigation's own
+ * start lets go of the scene without stopping it.
+ *
  * show_scene takes a ManeuverWithDistance, an object of a library class that
  * cannot be built here. The service keeps one of its own at this + 196;
  * handing that one in makes show_scene skip the copy (it compares the
@@ -132,6 +144,8 @@
 #define FAILS_FILE  "/mnt/ota/modkit/komo_hook_fails"
 #define ALIVE_S     60
 #define THUNK_ADJUST 4
+#define RENAME_SWITCH "/mnt/app/eso/bin/apps/cluster/komo_rename"
+#define ANIM_FILE     "/mnt/app/eso/bin/apps/cluster/turn_anim"
 #endif
 #define MAX_FAILS   3
 
@@ -154,6 +168,8 @@
 #define MAX_RESHOWS       5     /* per guidance: a view whose style has no follow scene never gets visible */
 #define MAX_VIEWS         4
 #define MAX_LOG_LINES     400
+#define AUDI_TAKES_MS     15000 /* a phone stop this soon after the navigation's own start: its guidance, let go */
+#define MAX_OWN_LINES     40    /* per view: the navigation's own starts and stops in the log */
 
 /*
  * The builds of navStartup this was read from. Link addresses (bit 0: Thumb); only their distances
@@ -201,6 +217,8 @@ struct view {
     int reshows;
     int wakes;
     long shown_ms;
+    long own_start_ms;          /* the navigation's own on_guidance_started, 0 = none since its last stop */
+    int own_lines;
 };
 
 static fn_self  guide_start, guide_stop;
@@ -369,8 +387,46 @@ static void after_route(void *self)
         }
     } else if (v->ours) {
         v->ours = 0;
-        say("view %d: phone stopped, back to the empty scene", (int)(v - views));
-        guide_stop(self);
+        now = now_ms();
+        if (v->own_start_ms != 0 && now - v->own_start_ms < AUDI_TAKES_MS) {
+            /* Audi's navigation started its own guidance just now: that is what made the phone stop */
+            say("view %d: phone stopped %ld ms after the navigation started its own guidance: hands off, its scene stays",
+                (int)(v - views), now - v->own_start_ms);
+        } else {
+            say("view %d: phone stopped, back to the empty scene", (int)(v - views));
+            guide_stop(self);
+        }
+    }
+}
+
+/* Slot 13 through the vtable: only the navigation itself calls it (this library calls the original directly). */
+static void hook_guide_start(void *self)
+{
+    struct view *v;
+    guide_start(self);
+    v = view_of(self);
+    if (v == NULL) {
+        return;
+    }
+    v->own_start_ms = now_ms();
+    if (v->own_lines < MAX_OWN_LINES) {
+        ++v->own_lines;
+        say("view %d: the navigation starts guidance itself (our scene %d)", (int)(v - views), v->ours);
+    }
+}
+
+static void hook_guide_stop(void *self)
+{
+    struct view *v;
+    guide_stop(self);
+    v = view_of(self);
+    if (v == NULL) {
+        return;
+    }
+    v->own_start_ms = 0;
+    if (v->own_lines < MAX_OWN_LINES) {
+        ++v->own_lines;
+        say("view %d: the navigation stops guidance itself (our scene %d)", (int)(v - views), v->ours);
     }
 }
 
@@ -403,6 +459,9 @@ static int writable(void *addr)
     start = (uintptr_t)addr & ~((uintptr_t)page - 1);
     return mprotect((void *)start, (size_t)page, PROT_READ | PROT_WRITE) == 0;
 }
+
+/* navhook7: Audi's box and head-up display windows get a name the display manager does not take */
+#include "id_rename.h"
 
 /* Returns 1 when the hook is in place. Never touches a navStartup it does not know. */
 int komo_hook_arm(void)
@@ -454,7 +513,8 @@ int komo_hook_arm(void)
         say("%s by its addresses, but the code at setRouteInfo or its thunk differs; nothing hooked", known->name);
         return 0;
     }
-    if (!writable(&vt[SLOT_SET_ROUTE]) || !writable(&vt[SLOT_ROUTE_THUNK])) {
+    if (!writable(&vt[SLOT_SET_ROUTE]) || !writable(&vt[SLOT_ROUTE_THUNK]) || !writable(&vt[SLOT_GUIDE_START])
+            || !writable(&vt[SLOT_GUIDE_STOP])) {
         say("the vtable cannot be written, nothing hooked");
         return 0;
     }
@@ -462,6 +522,8 @@ int komo_hook_arm(void)
     guide_stop  = (fn_self)vt[SLOT_GUIDE_STOP];
     set_route   = (fn_route)vt[SLOT_SET_ROUTE];
     show_scene  = (fn_scene)vt[SLOT_SHOW_SCENE];
+    vt[SLOT_GUIDE_START] = (uintptr_t)hook_guide_start;
+    vt[SLOT_GUIDE_STOP]  = (uintptr_t)hook_guide_stop;
     vt[SLOT_SET_ROUTE]   = (uintptr_t)hook_route;
     vt[SLOT_ROUTE_THUNK] = (uintptr_t)hook_route_thunk;
     armed = 1;
@@ -470,7 +532,7 @@ int komo_hook_arm(void)
         uintptr_t ev = (uintptr_t)dlsym(RTLD_DEFAULT, ENGINE_SYMBOL);
         engine_vptr = ev != 0 && ev - (uintptr_t)vt == known->engine - known->vtable ? ev + 2 * sizeof(uintptr_t) : 0;
     }
-    say("hooked setRouteInfo of KomoViewService (%s, vtable %p, pid %d, navhook6, engine flag %s)", known->name,
+    say("hooked setRouteInfo of KomoViewService (%s, vtable %p, pid %d, navhook8, engine flag %s)", known->name,
         (void *)vt, (int)getpid(), engine_vptr != 0 ? "readable" : "not readable: woken on every call");
     return 1;
 }
@@ -552,6 +614,10 @@ void komo_hook_init(void)
     if (!komo_hook_arm()) {
         return;
     }
+#ifndef KOMO_TEST
+    /* under the same safety net: a navigation that does not start with it is counted and left alone */
+    rename_arm(RENAME_SWITCH, ANIM_FILE);
+#endif
     if (pthread_attr_init(&attr) == 0) {
         pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
         if (pthread_create(&th, &attr, alive, NULL) != 0) {

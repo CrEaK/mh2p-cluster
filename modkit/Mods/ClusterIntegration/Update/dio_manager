@@ -34,13 +34,28 @@ if [ "$DIO_PRELOAD" = /mnt/app/eso/bin/apps/cluster/altscreen.so ] &&
     DIO_TURNS="/mnt/app/eso/bin/apps/cluster/dio_cluster.so"
 fi
 
+# carplay_phone.so (carplay_phone, on by default on Audi P2711/P2873): the
+# iPhone's recents and mute for CarPlay calls. Only next to the map hook, before the
+# turn hook: both extend the same iAP2 Identify lists in place, in turn.
+# cluster/carplay_phone_off keeps it out.
+DIO_PHONE=""
+if [ "$DIO_PRELOAD" = /mnt/app/eso/bin/apps/cluster/altscreen.so ] &&
+   [ -f /mnt/app/eso/bin/apps/cluster/carplay_phone.so ] &&
+   [ ! -f /mnt/app/eso/bin/apps/cluster/carplay_phone_off ]; then
+    DIO_PHONE="/mnt/app/eso/bin/apps/cluster/carplay_phone.so"
+fi
+
 echo -e "\ndio_date: $(date)"  >> $DIO_PRELOAD_LOG
 
 if [ -f $DIO_PRELOAD ]; then
     export LD_PRELOAD=$DIO_PRELOAD
     echo "dio_preload: $DIO_PRELOAD" found >> $DIO_PRELOAD_LOG
+    if [ -n "$DIO_PHONE" ]; then
+        export LD_PRELOAD=$LD_PRELOAD:$DIO_PHONE
+        echo "dio_preload: $DIO_PHONE as well (carplay_phone)" >> $DIO_PRELOAD_LOG
+    fi
     if [ -n "$DIO_TURNS" ]; then
-        export LD_PRELOAD=$DIO_PRELOAD:$DIO_TURNS
+        export LD_PRELOAD=$LD_PRELOAD:$DIO_TURNS
         echo "dio_preload: $DIO_TURNS as well (carplay_turns)" >> $DIO_PRELOAD_LOG
     fi
 else

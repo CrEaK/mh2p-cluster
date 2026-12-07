@@ -628,7 +628,14 @@ static struct {
  *   showETA=yes / no                                               the arrival line, on both paths
  * maneuverLayout=no on the first path did not take the turn card away. So
  * turncard=0 picks the /map path and eta=0 showETA=no (altscreen.conf, both
- * default 1). url=... in the file still replaces all of it, for experiments. */
+ * default 1). url=... in the file still replaces all of it, for experiments.
+ * Without the turn card the layout is topAligned, not no: "no" is the
+ * automatic layout, and for a third-party app CarPlay then keeps a column at
+ * the driver's edge free for the card even with card and arrival line off, so
+ * Google Maps put the car off centre (A6, 2026-12-06; Apple Maps draws its own
+ * and was centred). With topAligned and both off nothing is kept free
+ * (luka-dev, docs/cluster-and-rgi/THIRD_PARTY_NAV_APPS.md, Google Maps
+ * centred on an A4 B9). */
 static void cluster_url(char *out, size_t n) {
     if (g_conf.url[0]) {
         snprintf(out, n, "%s", g_conf.url);
@@ -636,7 +643,7 @@ static void cluster_url(char *out, size_t n) {
     }
     snprintf(out, n, "maps:/car/instrumentcluster%s?showETA=%s&maneuverLayout=%s&showSpeedLimit=%s",
              g_conf.turncard ? "" : "/map", g_conf.eta ? "yes" : "no",
-             g_conf.turncard ? "rightAligned" : "no", g_conf.speedlimit ? "yes" : "no");
+             g_conf.turncard ? "rightAligned" : "topAligned", g_conf.speedlimit ? "yes" : "no");
 }
 
 /* Experiments without a reconnect: a URL written to this file is sent as

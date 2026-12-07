@@ -59,6 +59,16 @@
 #   0 = the arrow stays until the end
 #destination_flag=1
 
+# The phone's next turn as an animation in Audi's box and on the head-up
+# display (junction, arrow that fills as the turn comes closer, "in 150 m"),
+# shortly before the turn; otherwise they show Audi's own picture. On by
+# default where the box or the head-up display's arrow is on by default
+# (Audi P2711 and P2873 with Audi's navigation).
+#   0 = off
+#   1 = from 300 m before the turn
+#   a number from 20 to 5000 = from that many metres
+#turn_animation=1
+
 # Box, head-up display and flag put a small hook into Audi's navigation
 # program. With all three lines at 0 the hook is taken out again and the
 # navigation program is the car's own file, byte for byte.
@@ -69,6 +79,39 @@
 #   1 = always load the turn data next to the CarPlay map
 #   0 = never (box and head-up display then stay empty with CarPlay)
 #carplay_turns=1
+
+# CarPlay beside Audi's parking sensors (software P2711 and P2873, on by
+# default there). Audi hides CarPlay for every parking display, also for the
+# sensors alone, which Audi shows as a popup on the right half of the MMI,
+# and after the camera Audi shows its main menu. With this setting CarPlay
+# stays on screen beside that popup. Camera, park assist and manoeuvre
+# assist still take the whole screen; after switching from the camera to the
+# sensors CarPlay comes back after 2 s, and when the camera closes the MMI
+# shows CarPlay again, not Audi's main menu. The sensors, their popup and the
+# warning tones are not touched.
+#   1 = CarPlay stays beside the sensor popup, back after the camera (default)
+#   0 = Audi's behaviour
+#carplay_park_sensors=0
+
+# Camera instead of the sensor popup (option, off by default; needs
+# carplay_park_sensors). When the parking sensors come on by themselves
+# while driving slowly, the camera button of Audi's popup is pressed once for
+# you; the parking control unit decides, as with your own press. Switching
+# back to the sensors stays as you chose. When the camera closes, CarPlay is
+# back.
+#   1 = camera when the sensors come by themselves
+#   0 = Audi's sensor popup (default)
+#park_auto_camera=1
+
+# CarPlay calls in the cockpit's phone tab: the call with its name, answer,
+# hang up and mute there and with the steering-wheel key, the cockpit's call
+# popup, the iPhone's signal and provider. With the CarPlay map also the
+# iPhone's recents in the cockpit's call list (choosing one calls it through
+# CarPlay) and mute for wireless CarPlay. Software P2711 and P2873 only, and
+# on there without this line.
+#   1 = CarPlay calls in the cockpit
+#   0 = Audi's behaviour: the phone tab shows Audi's note while CarPlay runs
+#carplay_phone=1
 
 
 # ---------------------------------------------------------------------------
@@ -166,3 +209,17 @@
 #   1 = write the log
 #   0 = no log
 #daemon_log=0
+
+# A detailed log of CarPlay calls in the cockpit (carplay-phone.log in the
+# ModKit log folder). Only when asked for it in an issue. diag.txt turns it
+# on as well.
+#   1 = write the log
+#   0 = no log
+#carplay_phone_log=0
+
+# With the turn animation: Audi's own box and head-up display windows get
+# other names, so the animation's windows stay in place. Only when the
+# animation does not show and you are asked for it in an issue.
+#   1 = on (the default with turn_animation)
+#   0 = Audi's windows keep their names
+#turn_animation_rename=1

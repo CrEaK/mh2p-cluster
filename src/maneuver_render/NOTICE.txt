@@ -1,0 +1,14 @@
+maneuver_render, maneuver_demo (mh2p-cluster, Update/maneuver_render/)
+
+maneuver_render is luka-dev's turn arrow renderer from
+https://github.com/luka-dev/mib2q-carplay-rgi (commit 20c94f51),
+Copyright (c) 2026 LuKa (@LuKa_dev), with changes for the Audi MH2p,
+Copyright (c) 2026 CrEaK (https://github.com/CrEaK).
+Licensed under the GNU General Public License, version 3 or later (COPYING).
+Source: src/maneuver_render/ in https://github.com/CrEaK/mh2p-cluster
+
+The distance text uses glyphs of the Barlow font, Copyright 2017 The Barlow
+Project Authors (https://github.com/jpt/barlow), licensed under the SIL Open
+Font License 1.1 (FONT-OFL.txt).
+
+flag_atlas.rgba is our own drawing (src/maneuver_render/mh2p/make_flag.py).

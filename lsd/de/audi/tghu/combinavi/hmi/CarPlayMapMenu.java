@@ -8,6 +8,7 @@
 package de.audi.tghu.combinavi.hmi;
 
 import de.audi.app.terminalmode.smartphone.androidauto2.nav.CarPlayMapSetting;
+import de.audi.app.terminalmode.smartphone.androidauto2.nav.TurnBoxSetting;
 import de.audi.atip.base.IFrameworkAccess;
 import de.audi.atip.hmi.model.ChoiceModel;
 import de.audi.atip.hmi.model.HMIModel;
@@ -58,6 +59,13 @@ import de.eso.widgets.guide.IWidgetFactoryGuide;
  *   video starts or stops.
  * Every step falls back to the stock bank, factory or screen on an error.
  *
+ * A second row, "Turn Box on Map", directly below (2026-12-04): the same
+ * kind of row on ChoiceModel BOX_MODEL_ID = module 40 index 34, its checkbox
+ * is TurnBoxSetting (on: Audi's box stays over the phone's map and CarPlay
+ * leaves its turn card and arrival line out; off: the phone draws them and
+ * the box is taken away there). Shown where the first row is, on a car with
+ * the turn box (TurnBoxSetting.isMenuVisible).
+ *
  * Java 1.4 source level.
  */
 public final class CarPlayMapMenu {
@@ -66,8 +74,12 @@ public final class CarPlayMapMenu {
     static final int MODEL_ID = 4000033;
     private static final int INDEX = MODEL_ID % 100000;
     private static final String LABEL = "Smartphone Map";
+    static final int BOX_MODEL_ID = 4000034;
+    private static final int BOX_INDEX = BOX_MODEL_ID % 100000;
+    private static final String BOX_LABEL = "Turn Box on Map";
 
     private static volatile ChoiceModel model;
+    private static volatile ChoiceModel boxModel;
 
     private CarPlayMapMenu() {
     }
@@ -93,15 +105,25 @@ public final class CarPlayMapMenu {
     /* fires the model so that open menu screens run executeCondition again */
     static void refresh() {
         ChoiceModel m = model;
-        if (m == null) {
-            return;
+        if (m != null) {
+            synchronized (m) {
+                m.forceUpdate(true);
+                try {
+                    m.setValue(CarPlayMapSetting.isEnabled() ? 1 : 0);
+                } finally {
+                    m.forceUpdate(false);
+                }
+            }
         }
-        synchronized (m) {
-            m.forceUpdate(true);
-            try {
-                m.setValue(CarPlayMapSetting.isEnabled() ? 1 : 0);
-            } finally {
-                m.forceUpdate(false);
+        ChoiceModel b = boxModel;
+        if (b != null) {
+            synchronized (b) {
+                b.forceUpdate(true);
+                try {
+                    b.setValue(TurnBoxSetting.isOnMap() ? 1 : 0);
+                } finally {
+                    b.forceUpdate(false);
+                }
             }
         }
     }
@@ -109,16 +131,43 @@ public final class CarPlayMapMenu {
     static final class Bank extends CombiNaviModelBank {
         Bank() {
             super();
-            HMIModel[] grown = new HMIModel[INDEX + 1];
+            HMIModel[] grown = new HMIModel[BOX_INDEX + 1];
             System.arraycopy(this.models, 0, grown, 0, this.models.length);
             this.models = grown;
-            int[] ids = new int[this.modelIDs.length + 1];
+            int[] ids = new int[this.modelIDs.length + 2];
             System.arraycopy(this.modelIDs, 0, ids, 0, this.modelIDs.length);
-            ids[ids.length - 1] = MODEL_ID;
+            ids[ids.length - 2] = MODEL_ID;
+            ids[ids.length - 1] = BOX_MODEL_ID;
             this.modelIDs = ids;
         }
 
+        /* the second row's model: the same kind as the first one's */
+        private void createBoxModel(int modelIdx) {
+            if (this.models[modelIdx] != null) {
+                return;
+            }
+            final ChoiceModel m = new ChoiceModel(BOX_MODEL_ID);
+            m.setChoiceListener(new DefaultChoiceListener() {
+                public void itemSelected(int id, int itemID, int col, int terminalID) {
+                    try {
+                        int value = m.getValue() == 1 ? 0 : 1;
+                        m.setValue(value);
+                        TurnBoxSetting.setOnMap(value == 1);
+                    } catch (Throwable t) {
+                        CarPlayMapSetting.log("Turn Box on Map: toggle failed: " + t);
+                    }
+                }
+            });
+            m.setValue(TurnBoxSetting.isOnMap() ? 1 : 0);
+            this.models[modelIdx] = m;
+            boxModel = m;
+        }
+
         protected synchronized void createModel(int modelIdx) {
+            if (modelIdx == BOX_INDEX) {
+                createBoxModel(modelIdx);
+                return;
+            }
             if (modelIdx != INDEX) {
                 super.createModel(modelIdx);
                 return;
@@ -181,6 +230,14 @@ public final class CarPlayMapMenu {
                 }
                 return;
             }
+            if (screenId == SCREEN_MENU && modelId == BOX_MODEL_ID) {
+                try {
+                    ((IMenuItemGuide) conditionWidgets[0]).setVisibleByGuide(TurnBoxSetting.isMenuVisible());
+                } catch (Throwable t) {
+                    CarPlayMapSetting.log("Turn Box on Map: row visibility failed: " + t);
+                }
+                return;
+            }
             super.executeCondition(modelId, screenId, conditionWidgets, terminalID);
         }
     }
@@ -222,6 +279,23 @@ public final class CarPlayMapMenu {
         IMenuItemGuide carplayMap = widgetFactory.createMenuItem(carplayMapConfig);
         carplayMap.setModelID(MODEL_ID);
         carplayMap.setVisibleByGuide(CarPlayMapSetting.isMenuVisible());
+        /* added: the Turn Box on Map row, built like the row above on BOX_MODEL_ID */
+        IIconGuide turnBoxIcon = widgetFactory.createIcon();
+        turnBoxIcon.setBitmaps(new int[]{4000005});
+        turnBoxIcon.setBoundsByGuide(0, 0, 40, 40);
+        turnBoxIcon.setCoordinateSets(new int[]{1, 0, 0, 40, 40, 0, 0, 40, 40});
+        turnBoxIcon.setIntegerContentInterpretation(IIconGuide.INTEGER_AS_BITMAP_INDEX);
+        ILabelGuide turnBox_Label = widgetFactory.createLabel();
+        turnBox_Label.setText(BOX_LABEL);
+        ICheckboxGuide turnBoxCheckbox = widgetFactory.createCheckbox();
+        turnBoxCheckbox.setModelID(BOX_MODEL_ID);
+        ICheckboxMenuItemConfigGuide turnBoxConfig = widgetFactory.createCheckboxMenuItemConfig();
+        turnBoxConfig.add(turnBoxIcon);
+        turnBoxConfig.add(turnBox_Label);
+        turnBoxConfig.add(turnBoxCheckbox);
+        IMenuItemGuide turnBox = widgetFactory.createMenuItem(turnBoxConfig);
+        turnBox.setModelID(BOX_MODEL_ID);
+        turnBox.setVisibleByGuide(TurnBoxSetting.isMenuVisible());
         IIconGuide lastDestIcon = widgetFactory.createIcon();
         lastDestIcon.setBitmaps(new int[]{4000006});
         lastDestIcon.setBoundsByGuide(0, 0, 40, 40);
@@ -361,6 +435,7 @@ public final class CarPlayMapMenu {
         menu.add(selection_Cursor, 2);
         menu.add(map);
         menu.add(carplayMap);
+        menu.add(turnBox);
         menu.add(last_destinations);
         menu.add(favorites);
         menu.add(emptySpaceBeforeSeperatingLine);
@@ -411,7 +486,7 @@ public final class CarPlayMapMenu {
         nAV_FPK_MENUScreen.setModelIDs(new int[]{4000027});
         nAV_FPK_MENUScreen.setEventIDs(new int[]{4000011});
         /* sorted: AbstractScreenBase looks the ids up with a binary search */
-        nAV_FPK_MENUScreen.setConditionWidgets(new int[]{442, 403808, 403815, MODEL_ID}, new IAbstractWidgetGuide[][]{{auto_zoom_not_Asia, autoZoom_Asia, trafficStatusBar_Asia, warnings_Asia}, {auto_zoom_not_Asia, autoZoom_Asia}, {stop_guidance}, {carplayMap}});
+        nAV_FPK_MENUScreen.setConditionWidgets(new int[]{442, 403808, 403815, MODEL_ID, BOX_MODEL_ID}, new IAbstractWidgetGuide[][]{{auto_zoom_not_Asia, autoZoom_Asia, trafficStatusBar_Asia, warnings_Asia}, {auto_zoom_not_Asia, autoZoom_Asia}, {stop_guidance}, {carplayMap}, {turnBox}});
         return (Screen) nAV_FPK_MENUScreen;
     }
 

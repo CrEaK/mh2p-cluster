@@ -18,13 +18,13 @@ make_sd() {
     rm -rf "$SCR/fakesd"; mkdir -p "$SCR/fakesd/Mods/ClusterIntegration"
     cp -r "$REPO/modkit/Mods/ClusterIntegration/Update" "$SCR/fakesd/Mods/ClusterIntegration/"
     for f in ClusterIntegration_vTEST.jar cluster gal_cluster.so dio_cluster.so cluster_config.json; do printf 'payload %s\n' "$f" > "$SCR/fakesd/Mods/ClusterIntegration/Update/$f"; done
-    mkdir -p "$SCR/fakesd/Mods/ClusterIntegration/Update/aa_only"; printf 'payload aa jar\n' > "$SCR/fakesd/Mods/ClusterIntegration/Update/aa_only/ClusterIntegration_vTEST_aa.jar"; printf 'payload aa cluster\n' > "$SCR/fakesd/Mods/ClusterIntegration/Update/aa_only/cluster"
+    mkdir -p "$SCR/fakesd/Mods/ClusterIntegration/Update/aa_only"; printf 'payload aa jar\n' > "$SCR/fakesd/Mods/ClusterIntegration/Update/aa_only/ClusterIntegration_Navigation.jar"; printf 'payload aa cluster\n' > "$SCR/fakesd/Mods/ClusterIntegration/Update/aa_only/cluster"
 }
 export MOD_PATH="$SCR/fakesd/Mods/ClusterIntegration/Update"
 gate_case() { # name release force expect
     reset_tree; make_sd; [[ "$3" == 1 ]] && touch "$SCR/fakesd/Mods/ClusterIntegration/force_install.txt"
     export FAKE_RELEASE="$2"; out=$(mksh "$MOD_PATH/install.sh" 2>&1); rc=$?
-    inst=0; [[ ( -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_vTEST.jar || -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_vTEST_aa.jar ) && -f /mnt/app/eso/bin/apps/gal.real ]] && inst=1
+    inst=0; [[ ( -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_vTEST.jar || -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_Navigation.jar ) && -f /mnt/app/eso/bin/apps/gal.real ]] && inst=1
     printf '%-34s rc=%s installed=%s expected=%s %s\n' "$1" "$rc" "$inst" "$4" "$([[ $inst == $4 ]] && echo PASS || echo FAIL)"
     echo "$out" | grep -E "Head unit|Aborting|EXPERIMENTAL|WARNING|OK, installing|ERROR|Backups:|Rollback:" | sed 's/^/    | /'
 }
@@ -42,7 +42,7 @@ echo "=== uninstall fallback: .real deleted, wrapper in place, SD backup present
 reset_tree; make_sd; export FAKE_RELEASE="MH2p_ER_AUG35_P2873"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1
 rm -f /mnt/app/eso/bin/apps/gal.real
 out=$(mksh "$MOD_PATH/uninstall.sh" 2>&1); rc=$?
-[[ "$(cat /mnt/app/eso/bin/apps/gal)" == "GALBIN" && ! -f /mnt/app/eso/bin/apps/gal.real && ! -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_vTEST.jar && ! -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_vTEST_aa.jar ]] && echo "fallback restore                   rc=$rc PASS" || echo "fallback restore                   rc=$rc FAIL"
+[[ "$(cat /mnt/app/eso/bin/apps/gal)" == "GALBIN" && ! -f /mnt/app/eso/bin/apps/gal.real && ! -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_vTEST.jar && ! -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_Navigation.jar ]] && echo "fallback restore                   rc=$rc PASS" || echo "fallback restore                   rc=$rc FAIL"
 echo "$out" | grep -E "restore original|ERROR|skip restore" | sed 's/^/    | /'
 
 echo "=== uninstall with wrapper but no backups anywhere -> ERROR, wrapper left untouched ==="

@@ -1,7 +1,7 @@
-# CarPlay-Karte im Virtual Cockpit – Testversion
+# CarPlay im Virtual Cockpit – Testversion
 
 Mit diesem Paket zeigt das Virtual Cockpit die CarPlay-Karte (Google Maps oder Apple Karten) an
-der Stelle der Audi-Karte. Entwickelt und getestet in einem A6 C8; Tester melden es auch in
+der Stelle der Audi-Karte, und seit Beta 6 CarPlay-Anrufe im Telefon-Reiter des Cockpits. Entwickelt und getestet in einem A6 C8; Tester melden es auch in
 weiteren A6, einem S6, einem Q8, einem Q3 und einem e-tron als funktionierend. **Alles auf
 eigene Gefahr.**
 
@@ -22,6 +22,10 @@ eigene Gefahr.**
 
 1. Den **Inhalt** der Zip-Datei direkt auf die leere Karte entpacken. Danach liegen auf der
    obersten Ebene die Ordner `Data`, `Logs`, `Meta`, `Mods`.
+   **Am Mac:** macOS legt beim Kopieren versteckte Dateien mit `._` am Anfang auf die Karte, und
+   das MMI lehnt die Karte dann ab (Meldung, die Update-Daten seien nicht kompatibel). Nach dem
+   Kopieren im Terminal mit `find /Volumes/<Name der Karte> -name '._*' -delete` löschen und die
+   Karte auswerfen, ohne sie noch einmal im Finder zu öffnen.
 2. Zündung an (am besten Motor laufen lassen), Karte einstecken. Das MMI startet neu und
    installiert. Am Ende meldet es, dass es jetzt normal neu startet, und der Bildschirm wird
    schwarz. Dann die Karte herausziehen. Das MMI startet danach normal.
@@ -29,8 +33,8 @@ eigene Gefahr.**
    (`Mods/ClusterIntegration/Update/Backup`), die zum Deinstallieren gebraucht werden.
 
 Alles ist ohne jede Einstellung an: die CarPlay-Karte und, bei der Software `P2711` und
-`P2873`, der nächste Abbiegehinweis des Handys in Audis Kasten und im Head-up-Display. Wer
-etwas abschalten oder ändern will: siehe *Einstellungen*.
+`P2873`, der nächste Abbiegehinweis des Handys in Audis Kasten und im Head-up-Display, die
+Abbiege-Animation, CarPlay-Anrufe im Cockpit und CarPlay neben den Parksensoren. Wer etwas abschalten oder ändern will: siehe *Einstellungen*.
 
 ## Auf eine neue Version aktualisieren
 
@@ -63,6 +67,13 @@ sich geändert hat. Deine eigene `settings.txt` bleibt, wie sie ist.
   **Smartphone Map** mit Häkchen (in früheren Versionen „Carplay Map“). Sie erscheint nur,
   solange CarPlay oder Android Auto seine Karte im Cockpit zeigt. Häkchen an: Karte vom
   Handy. Häkchen aus: Audi-Karte. Die Einstellung bleibt nach einem Neustart erhalten.
+- **Turn Box on Map** (neu in Beta 6, P2711 und P2873): die Zeile unter *Smartphone Map*.
+  Häkchen an: Audis Kasten mit dem nächsten Abbiegehinweis bleibt auch über der Karte vom Handy,
+  und CarPlay lässt seine eigene Abbiegekarte und Ankunftszeile weg. Häkchen aus: Das iPhone
+  zeichnet sie, und der Kasten macht Platz, wie bisher. Es schaltet auf der laufenden
+  Verbindung um und wird gemerkt; einmal benutzt, gilt es vor `turn_box_on_map` aus der
+  `settings.txt`. Direkt nach dem Verbinden kann CarPlays Abbiegekarte etwa eine Sekunde zu
+  sehen sein. Bei Android Auto wechselt nur der Kasten. Mit Apple Karten und Google Maps ausprobiert.
 - Die Zoomanzeige der Audi-Karte unten (Lupe, „400 m“), das Verkehrslogo links unten („TMC“)
   und das Logo der Satellitenkarte („Google“) sind ausgeblendet, solange die CarPlay-Karte
   läuft. Höhe, Straße und Kompass bleiben stehen.
@@ -70,6 +81,39 @@ sich geändert hat. Deine eigene `settings.txt` bleibt, wie sie ist.
   Breite: Pfeil in der Mitte, Abbiegekarte oben, Ankunftszeile unten, in beiden Ansichten frei
   neben den Rundinstrumenten. Das Rädchen zoomt dort nicht; Google Maps zoomt selbst. Android
   Auto ist weniger getestet als CarPlay; Rückmeldungen sind willkommen.
+
+## Anrufe im Cockpit (neu in Beta 6)
+
+Für die Software `P2711` und `P2873`, dort ohne jede Einstellung an. Statt Audis Hinweis „Ihr
+iPhone befindet sich im Apple CarPlay Modus“ funktioniert der Telefon-Reiter des Cockpits mit
+CarPlay weitgehend wie mit einem Bluetooth-Telefon:
+
+- Ein CarPlay-Anruf steht im Telefon-Reiter mit Name, Status und Dauer, ausgehend und
+  eingehend.
+- Bei einem eingehenden Anruf kommt Audis Anruf-Popup im Cockpit: Annehmen, Ablehnen, „Stumm
+  schalten“ (Klingelton). Die Telefontaste am Lenkrad nimmt an und legt auf wie gewohnt. Nach
+  dem Annehmen wechselt das Cockpit in den Telefon-Reiter.
+- Während eines Anrufs beendet das Menü des Telefon-Reiters den Anruf, und „Mikrofon stumm“
+  schaltet ihn stumm; das iPhone zeigt das ebenfalls an.
+- In der Statusleiste stehen Empfangsbalken und Anbieter des iPhones.
+- Die Anrufliste des Telefon-Reiters zeigt die letzten Anrufe des iPhones, und das Menü des Telefon-Reiters (Menütaste am Lenkrad, wie bei Bluetooth) führt zu
+  „Favoriten“ mit den Favoriten des iPhones. Ein Eintrag ruft über CarPlay an, ebenso die
+  Telefontaste bei offener Anrufliste.
+- Nach CarPlay zeigt das Cockpit wieder das Bluetooth-Telefon, seine Listen und Audis eigene
+  Favoriten.
+
+Was es nicht kann:
+
+- Per Kabel kommen Anrufliste und Favoriten nur, solange am iPhone Bluetooth an ist; mit
+  ausgeschaltetem Bluetooth bleiben sie leer (Anrufe, Empfang und Telefonsymbol gehen trotzdem).
+  Stumm per Kabel ist noch nicht ausprobiert.
+- Keine Kontaktbilder. Kein Halten und Makeln (CarPlay bietet beides im Cockpit nicht an). Ein
+  zweiter eingehender Anruf während eines Gesprächs erscheint nicht im Cockpit.
+- iOS gibt einem Auto höchstens 12 letzte Anrufe und lässt Anrufe anderer Apps weg (zum
+  Beispiel WhatsApp). FaceTime-Favoriten und Favoriten nur mit Mail-Adresse stehen nicht in der
+  Liste.
+- Getestet in einem A6 C8 mit P2711 und einem S6 C8 mit P2873 (Anrufe, Anrufliste und
+  Favoriten). Rückmeldungen aus anderen Autos sind sehr willkommen.
 
 ## Einstellungen (freiwillig)
 
@@ -83,7 +127,7 @@ Eine Zeile, die auskommentiert bleibt, ändert nichts: dann gilt der Standard. E
 `settings.txt` nicht. Die einzelnen Dateien früherer Versionen (`enable_carplay_altscreen.txt`,
 `altscreen_conf.txt`) gelten weiter; eine Zeile in `settings.txt` hat Vorrang.
 
-### Der nächste Abbiegehinweis in Audis Kasten und im Head-up-Display (neu)
+### Der nächste Abbiegehinweis in Audis Kasten und im Head-up-Display
 
 Für die Software `P2711` und `P2873`, dort ohne jede Einstellung an:
 
@@ -99,7 +143,7 @@ Wer das ändern will:
 | Zeile in `settings.txt` | Was sie macht |
 |---|---|
 | `turn_box=0` | Kein Kasten. |
-| `turn_box_on_map=1` | Der Kasten auf jedem Cockpit-Reiter, auch über der Karte vom Handy. |
+| `turn_box_on_map=1` | Der Kasten auf jedem Cockpit-Reiter, auch über der Karte vom Handy (die Menüzeile *Turn Box on Map* macht dasselbe während der Fahrt). |
 | `hud_navigation=0` | Nichts im Head-up-Display. |
 | `destination_flag=0` | Keine Flagge, der Pfeil bleibt bis zum Schluss. |
 
@@ -112,10 +156,53 @@ Wer das ändern will:
 - Die Flagge kommt, sobald das Ziel das Nächste auf der Route ist. Liegt die letzte Abbiegung
   kurz vor dem Ziel, steht sie nur ein paar Sekunden.
 - Android Auto liefert keine Ankunftszeit, der Kasten zeigt dort nur Pfeil und Entfernung.
-- Solange die nächste Abbiegung 20 km oder weiter weg ist, steht der Pfeil ohne Entfernung da.
-  Unter 20 km kommt die Zahl.
+- Mit CarPlay brauchen Kasten, Pfeil im Head-up-Display und Abbiege-Animation kabelloses
+  CarPlay. Per Kabel gehen Cockpit-Karte und Anrufe, aber CarPlay gibt dem Mod keine
+  Abbiegungen.
+- Solange die nächste Abbiegung 20 km oder weiter weg ist, steht die Entfernung in ganzen
+  Kilometern da (neu in Beta 6; bis Beta 5 stand der Pfeil dort ohne Zahl).
 - Auf anderen Softwareversionen ist das alles aus. `hud_navigation=1` zeigt dort nur den
   Straßennamen, und der Kasten bleibt weg.
+
+### Anrufe im Cockpit
+
+| Zeile in `settings.txt` | Was sie macht |
+|---|---|
+| `carplay_phone=0` | Aus: Bei CarPlay zeigt der Telefon-Reiter wieder Audis Hinweis, Audis Telefon läuft unverändert. |
+| `carplay_phone_log=1` | Schreibt `carplay-phone.log` für eine Fehlermeldung (nur Anzahlen und Längen, keine Namen oder Nummern). |
+
+### Abbiege-Animation (neu in Beta 6)
+
+Ohne Einstellung an, wo der Kasten oder der Pfeil im Head-up-Display an ist (Software `P2711`
+und `P2873`). Ab 300 m vor einer Abbiegung zeigt Audis Kasten die Kreuzung mit Pfeil, „in
+150 m“ und einem Balken, der zur Abbiegung hin leer wird, ähnlich wie bei Audis eigener
+Navigation; dazwischen ist der Kasten wie gewohnt Audis. Bei Autos mit Head-up-Display steht die
+Kreuzung auch dort. Dafür muss Audis eigene Navigation im Gerät sein, sonst bleibt die Animation
+aus.
+
+| Zeile in `settings.txt` | Was sie macht |
+|---|---|
+| `turn_animation=0` | Keine Animation, Kasten und Pfeil wie vorher. |
+| `turn_animation=500` | Ab 500 m vor der Abbiegung (jede Zahl von 20 bis 5000; ohne Zeile 300). |
+
+Getestet in einem A6 C8 und einem Q8 mit P2711 (Kasten) und einem S6 C8 mit P2873
+(Head-up-Display).
+
+### CarPlay neben den Parksensoren (neu in Beta 6)
+
+Ohne Einstellung an, für die Software `P2711` und `P2873`. Zeigt Audi nur das Bild der
+Parksensoren auf der rechten Hälfte des MMI, bleibt CarPlay links stehen und bedienbar. Kamera,
+Einparkhilfe und Manövrierassistent nehmen wie bisher den ganzen Bildschirm; nach dem Wechsel
+von der Kamera zu den Sensoren kommt CarPlay nach 2 s zurück, und nach dem Schließen der Kamera
+geht das MMI zurück zu CarPlay statt ins Hauptmenü. Die Sensoren, ihr Bild und die Warntöne
+bleiben unberührt.
+
+| Zeile in `settings.txt` | Was sie macht |
+|---|---|
+| `carplay_park_sensors=0` | Audis Verhalten: CarPlay macht dem Sensorbild Platz, nach der Kamera das Hauptmenü. |
+| `park_auto_camera=1` | Kommen die Sensoren beim langsamen Fahren von selbst, öffnet sich die Kamera von selbst (Audis eigener Kamera-Knopf wird einmal gedrückt; das Parksteuergerät entscheidet). Zurück zu den Sensoren bleibt, bis die Parkanzeige aus ist. |
+
+Getestet in einem A6 C8 mit P2711.
 
 ### Das CarPlay-Bild
 
@@ -133,7 +220,8 @@ Am meisten helfen:
 
 - Fotos vom Cockpit.
 - Der Ordner `Logs` von der Karte, vor allem `ClusterIntegration.log` und
-  `altscreen-sessions.log`, mit Kasten oder Head-up-Display auch `hud-feed.log`. Bitte vor dem
+  `altscreen-sessions.log`, mit Kasten oder Head-up-Display auch `hud-feed.log`, bei Anrufen im
+  Cockpit `carplay-phone.log` (vorher `carplay_phone_log=1` setzen). Bitte vor dem
   Verschicken durchsehen, die erste Datei enthält Daten über dein MMI. Das Auto kopiert seine
   Logs immer dann auf die Karte, wenn sie eingesteckt wird; bei einem Problem während der
   Fahrt die Karte danach also noch einmal einstecken.
@@ -149,6 +237,8 @@ CarPlay läuft: bitte Bescheid geben, wie lange es gedauert hat.
   bei der Installation noch einmal einstecken.
 - **Nur Kasten, Head-up-Display oder Flagge abschalten:** `turn_box=0`, `hud_navigation=0`
   oder `destination_flag=0` in `settings.txt`, dann die Karte noch einmal einstecken.
+- **Nur die Anrufe im Cockpit abschalten:** `carplay_phone=0` in `settings.txt`, dann die Karte
+  noch einmal einstecken.
 - **Alles entfernen:** im Ordner `Mods/ClusterIntegration` eine leere Datei `uninstall.txt`
   anlegen und die Karte noch einmal einstecken. Danach ist das MMI wieder im
   Auslieferungszustand, was diesen Mod angeht. NavCompassIgnore bleibt installiert; wer ihn

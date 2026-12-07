@@ -2,9 +2,9 @@
 
 Puts the phone's own navigation map into the Audi virtual cockpit, in place of the Audi map: Google Maps, Apple Maps or Waze through CarPlay, and Google Maps through Android Auto. It is the map the phone lays out for a car's instrument cluster, with turn card, distances and arrival time, and not a copy of the MMI screen. Installed from one SD card, removed the same way.
 
-![Google Maps through CarPlay in the cockpit of an A6 C8](docs/img/cockpit-a6c8-carplay.jpg)
+![Apple Maps through CarPlay in the cockpit of an A6 C8, the next turn in Audi's box on the right](docs/img/cockpit-a6c8-carplay.jpg)
 
-*Google Maps through CarPlay in an Audi A6 C8.*
+*Apple Maps through CarPlay in an Audi A6 C8, the next turn in Audi's box.*
 
 | ![The CarPlay map between the round dials of an S6 C8](docs/img/cockpit-s6-sport.jpg) | ![The CarPlay map in the Performance layout of an S6 C8](docs/img/cockpit-s6-performance.jpg) |
 |---|---|
@@ -26,6 +26,19 @@ This project is built on [fifthBro/mh2p-cluster](https://github.com/fifthBro/mh2
 - A **Smartphone Map** checkbox in the cockpit menu *Navigation* switches back to the Audi map.
 - The Audi zoom scale and the traffic and satellite logos are hidden over the phone's map.
 - LawPaul's NavCompassIgnore is included, so the cockpit does not switch to the compass when a route starts.
+
+New in beta 6, on software P2711 and P2873:
+
+- **CarPlay calls in the cockpit's phone tab**, on without any setting, in place of Audi's note "Your iPhone is in Apple CarPlay mode". The call shows with name, state and duration; answer, decline, end it and mute the microphone from the steering wheel or the cockpit. Audi's call popup comes up in the cockpit for an incoming CarPlay call, with "mute ringtone". The status bar shows the iPhone's signal and provider.
+- Also **the iPhone's recent calls and favourites** in the cockpit's call list and favourites list (the favourites through the options menu of the phone tab). Choosing one calls it through CarPlay.
+- **Turn animation**, on without any setting where the turn box or the head-up display arrow is: shortly before a turn Audi's box, and the head-up display, show the junction with an arrow and a bar that empties towards the turn, much like Audi's own guidance. Needs Audi's own navigation on the unit.
+- **CarPlay stays beside the parking sensors**, on without any setting: when Audi shows only the sensor picture on the right half of the MMI, CarPlay stays on the left instead of making way. Camera and park assist take the screen as before, and after the camera the MMI goes back to CarPlay instead of Audi's main menu. As an option (`park_auto_camera=1`) the camera opens by itself when the sensors come on while driving slowly.
+- **Turn Box on Map**: a second row in the cockpit menu *Navigation*, below *Smartphone Map*. Checked, Audi's box stays over the phone's map and CarPlay leaves out its own turn card and arrival line; unchecked, it is as before. It switches on the running connection and is kept.
+- The distance to a turn 20 km or more away is shown in whole kilometres (seen on tester-02's S6).
+
+| ![The turn animation in Audi's box: the exit, the lanes and the bar that empties towards the turn](docs/img/cockpit-a6-turn-animation.jpg) | ![The turn animation on the head-up display: arrow, bar and street](docs/img/hud-turn-animation.jpg) |
+|---|---|
+| *The turn animation in Audi's box: the exit, the lanes and a bar that empties towards the turn (A6 C8).* | *The same on the head-up display: arrow, bar and street (Q8, Alex1907).* |
 
 New in beta 5, on software P2711 and P2873, and on without any setting:
 
@@ -57,18 +70,20 @@ What people have reported so far. A tick means the map shows in the cockpit and 
 | A6 C8 2020 | `MH2p_AS_AUG35_P2873` | ✓ wireless and by cable, all three layouts | not reported | brian06100227 |
 | A6 C8 | `MH2p_ER_AUG35_P2873` | not reported | ✓, the picture smears at times ([#4](https://github.com/CrEaK/mh2p-cluster/issues/4)) | Lucain872 |
 | A6 C8 2018, small display between analogue dials (no full virtual cockpit) | `MH2p_ER_AUG33_P2711` | not tested (Android phone only) | ✓ with the picture moved in `config_overrides.txt` (`gal_h264.panX=0.35`, `gal_h264.panY=0.32`); tested with a build from October, not with beta 5 | DANNYB |
-| S6 C8, head-up display | `MH2p_ER_AUG35_P2873` | ✓ wireless, with the turn box and the head-up display arrow | not reported | tester-02 |
+| S6 C8, head-up display | `MH2p_ER_AUG35_P2873` | ✓ wireless, with the turn box and the head-up display arrow; beta 6: turn animation on the head-up display, CarPlay calls, call list and favourites in the cockpit | not reported | tester-02 |
 | e-tron 55, 2020 (UK, right-hand drive) | `MH2p_ER_AUG35_P2711` | ✓ wireless | ✓ | ap-hyperbole |
 | e-tron 2019 | `MH2p_AS_AUG35_P2711` | ✓ | not reported | holyglory0215 |
 | e-tron 2020 | not stated | ✓ wireless, cards sit a little towards the middle ([#8](https://github.com/CrEaK/mh2p-cluster/issues/8)) | not reported | CrociStrike030 |
 | Q8 2019 | not stated | ✓ | not reported | Eazyeric911 |
-| Q8 2019, head-up display | P2711 | ✓ wireless | not reported | Alex1907 |
+| Q8 2019, head-up display | P2711 | ✓ wireless; beta 6: turn animation on the head-up display, CarPlay calls in the cockpit | not reported | Alex1907 |
 | Q3 with Virtual Cockpit Plus | P2711 | ✓ with a test package that sets the cockpit size ([#6](https://github.com/CrEaK/mh2p-cluster/issues/6)) | not reported | RayaneAm |
 | Q7 | P2711 | not reported | ✓ | Bhushan Ahire |
 
 Known not to work: a unit where another patch replaced the MMI's start program, so the SD ModKit cannot set up its part that runs at every boot ([#9](https://github.com/CrEaK/mh2p-cluster/issues/9)).
 
 The turn box, the head-up display arrow and the flag have run on fewer cars: the turn box and the flag on the development A6 (P2711), the head-up display arrow on Alex1907's Q8 (P2711), and box, arrow and flag together on tester-02's S6 (P2873).
+
+The beta 6 parts have run on fewer cars still: CarPlay calls in the cockpit on the development A6 (P2711), Alex1907's Q8 (P2711) and tester-02's S6 (P2873), CarPlay beside the parking sensors on the development A6 only, the turn animation on that A6 and on the head-up displays of tester-02's S6 (P2873) and Alex1907's Q8 (P2711). Reports from other cars are very welcome.
 
 **Your car is not in the list?** If it works, or does not, please open an [issue](https://github.com/CrEaK/mh2p-cluster/issues) with car, model year, MMI software version and phone, and it goes into this table. On other software versions than P2711 and P2873 CarPlay keeps working, but the cockpit keeps the Audi map: each version has to be checked against its own files first. If you want to help with yours, contact me through an issue.
 
@@ -82,7 +97,7 @@ Short version; the [guide](docs/carplay-cockpit/GUIDE-EN.md) has every step ([De
 4. Connect the phone and start a route.
 5. **Keep the card.** It holds the backups that are needed to uninstall.
 
-Everything works without any setting: the map, and on P2711 and P2873 the turn box, the head-up display arrow and the flag. To turn a part off or change it, see Options.
+Everything works without any setting: the map, and on P2711 and P2873 the turn box, the head-up display arrow, the flag, the turn animation, CarPlay calls in the cockpit and CarPlay beside the parking sensors. To turn a part off or change it, see Options.
 
 To update, unzip the new version over the same card and insert it again.
 
@@ -94,9 +109,13 @@ Nothing has to be set. To change something, one file does it: copy `Mods/Cluster
 |---|---|
 | `carplay_map=1` | The CarPlay map in the cockpit. On without the file; `0` turns it off. |
 | `turn_box=0` | Turns off the phone's next turn in Audi's box next to the right dial (on by default on P2711 and P2873). |
-| `turn_box_on_map=1` | Shows the box in every cockpit tab. By default it makes way while the cockpit shows the phone's map and stays in the other tabs. |
+| `turn_box_on_map=1` | Shows the box in every cockpit tab. By default it makes way while the cockpit shows the phone's map and stays in the other tabs. The menu row *Turn Box on Map* switches the same while driving and wins once it was used. |
 | `hud_navigation=0` | Turns off arrow and distance on the head-up display (on by default on P2711 and P2873). |
 | `destination_flag=0` | Turns off Audi's picture with the flag near the destination. |
+| `carplay_phone=0` | Turns off CarPlay calls in the cockpit; the phone tab is Audi's again (on by default on P2711 and P2873). |
+| `turn_animation=0` | Turns off the turn animation (on by default with the box or the head-up display arrow). A number from 20 to 5000 sets from how many metres before the turn it starts (300 by default). |
+| `carplay_park_sensors=0` | Audi's parking rule again: CarPlay makes way for the sensor picture, Audi's main menu after the camera (on by default on P2711 and P2873). |
+| `park_auto_camera=1` | The camera opens by itself when the parking sensors come on while driving slowly. |
 | `map_turn_card=0`, `map_arrival_line=0` | Leave the cockpit map free of the iPhone's own turn card and arrival line, useful with the box. |
 | `map_area_large=…`, `map_area_small=…` | Fit the picture when your cockpit hides part of the iPhone's cards. |
 
@@ -108,6 +127,7 @@ The turn box, the head-up display arrow and the flag put a small hook into Audi'
 
 - **Only the CarPlay map:** `carplay_map=0` in `settings.txt`, insert the card again.
 - **Only the turn box, the head-up display or the flag:** set `turn_box=0`, `hud_navigation=0` or `destination_flag=0` in `settings.txt`, insert the card again.
+- **Only the CarPlay calls in the cockpit:** `carplay_phone=0` in `settings.txt`, insert the card again. Audi's phone classes then run unchanged.
 - **Everything:** create an empty file `uninstall.txt` in `Mods/ClusterIntegration` and insert the card again. NavCompassIgnore stays; an `uninstall.txt` in `Mods/NavCompassIgnore` removes it too.
 
 ## Reporting a problem
@@ -119,17 +139,20 @@ Open an [issue](https://github.com/CrEaK/mh2p-cluster/issues) with:
 - what happens, ideally with a photo
 - the folder `Logs` from the card. The car copies its logs to the card whenever the card is inserted, so after a problem while driving insert it once more. Look through the files first: `ClusterIntegration.log` contains data about your MMI.
 
+For a problem with calls in the cockpit, put `carplay_phone_log=1` into `settings.txt`, insert the card, make the call again, and insert the card once more. `carplay-phone.log` then has what happened, with counts and lengths only, no names or numbers.
+
 ## Known limits
 
 - Only P2711 and P2873 so far.
 - The iPhone never reports its zoom back, the mod counts roller steps. If the zoom of a view is off, zoom once by hand and it is remembered again.
 - Android Auto gets its layout once per connection, so one layout serves both cockpit views, and its cockpit map goes off while the MMI shows something else.
 - Android Auto: the picture can smear on some cars ([#4](https://github.com/CrEaK/mh2p-cluster/issues/4)).
-- If the CarPlay map does not come after connecting, reconnect, and please report it: beta 5 changes how the video reaches the car to close that gap.
+- If the CarPlay map does not come after connecting, reconnect, and please report it.
 - Android Auto has had less testing than CarPlay. Once, on leaving Android Auto, the MMI stayed black until the cable was pulled; it did not happen again. Please report it if you see it.
 - Android Auto gives no arrival time, so the turn box shows arrow and distance only.
-- The turn animation is still to come: Audi's own guidance draws the junction with a countdown bar shortly before a turn; with the phone's route the box and the head-up display show the arrow with distance and street only. Planned for a later version.
-- While the next turn is 20 km or more away, the turn box and the head-up display show the arrow without a distance: the phone integration passes none on at that range.
+- With CarPlay the turn box, the head-up display arrow and the turn animation need wireless CarPlay. By cable the cockpit map and the calls work, but CarPlay hands the mod no turns.
+- The turn animation needs Audi's own navigation on the unit. On P2873 it has run on one car with a head-up display so far.
+- CarPlay calls in the cockpit: by cable the recent calls and the favourites come only while Bluetooth is on on the iPhone (calls, signal and the phone symbol work without it); mute by cable has not been tried yet. No contact pictures, no holding or swapping calls (CarPlay offers neither in the cockpit), and a second incoming call during a call is not shown in the cockpit. iOS hands a car at most 12 recent calls and leaves out calls of other apps (WhatsApp, for one). FaceTime favourites and favourites with only a mail address are not listed.
 - The turn box, the head-up display arrow and the flag need the hook in the navigation program and so work on P2711 and P2873 only. On the head-up display of other versions only the street name appears.
 
 ## How it works, and more
@@ -149,7 +172,7 @@ Also:
 - **jonny190** for the Audi e-tron port this fork started from: the installer for the Audi unit's trimmed tool set, the stand-in class, the splash and cluster entry tools and the test harness. https://github.com/jonny190/mh2p-cluster
 - **Bhushan Ahire (bhushangahire)** for the Audi Q7 profile: `KombiMapGuard`, the decoder ring-start and single-daemon fixes, and the cluster entry that reaches the phone. https://github.com/bhushangahire/mh2p-cluster
 - **LawPaul** for the MH2p SD ModKit, which installs all of this, and for NavCompassIgnore; both are included unchanged. https://lawpaul.github.io/MH2p_SD_ModKit_Site/
-- **luka-dev** for the protocol knowledge in mib2q-carplay-rgi and the QNX toolchain image. https://github.com/luka-dev/mib2q-carplay-rgi/
+- **luka-dev** for mib2q-carplay-rgi: its protocol knowledge for CarPlay's map and calls, the QNX toolchain image, and its turn renderer `maneuver_render`, which draws the turn animation here (GPL-3.0-or-later, adapted for the MH2p in `src/maneuver_render/`, see its `NOTICE.txt`). https://github.com/luka-dev/mib2q-carplay-rgi/
 - **OneB1t** (Android Auto and VNC to MIB2 rendering, https://github.com/OneB1t/VcMOSTRenderMqb), **adi961** (turn-by-turn to the virtual cockpit, https://github.com/adi961/mib2-android-auto-vc) and **litdreams10** (platform knowledge, Android Auto testing), credited by the original project.
 - **domihirtl** for one zoom per cockpit view.
 - **Yasar** for the dumps from a P2873 unit. Without them that software version would not be supported.
@@ -157,10 +180,10 @@ Also:
 - **Treuce** and **tearfalls1987** for testing and field notes on P2873.
 - Everyone who tested, sent logs, photos and dumps: brian06100227, pbalazaar, ap-hyperbole, Eazyeric911, Lucain872, RayaneAm, tester-02, ImSundee, holyglory0215, CrociStrike030 and others.
 
-The Audi A6 C8 work in this fork (CarPlay map video, the hand-back to the Audi map, steering-wheel zoom, cockpit layouts, the turn box and the head-up display arrow) is by [CrEaK](https://github.com/CrEaK).
+The Audi A6 C8 work in this fork (CarPlay map video, the hand-back to the Audi map, steering-wheel zoom, cockpit layouts, the turn box and the head-up display arrow, the turn animation, CarPlay calls in the cockpit, CarPlay beside the parking sensors) is by [CrEaK](https://github.com/CrEaK).
 
 ## Licence
 
-Free and not for sale. The project is under [CC BY-NC-SA 4.0](LICENSE.md), like the original. The parts written for this fork (`src/altscreen/`, `src/navhook/`, `nav/HudTurnFeed.java`) are GPL-3.0-or-later, as their file headers say.
+Free and not for sale. The project is under [CC BY-NC-SA 4.0](LICENSE.md), like the original. Parts written for this fork are GPL-3.0-or-later where their file headers say so: `src/altscreen/`, `src/navhook/`, `src/carplay_phone/`, and Java classes under `lsd/` such as `nav/HudTurnFeed.java`, `nav/TurnAnimation.java`, the `nav/CarPlay…` phone classes and the Audi classes they change. `src/maneuver_render/` is luka-dev's renderer under GPL-3.0-or-later with our MH2p parts, see its `NOTICE.txt` and `COPYING`; its distance font is Barlow under the SIL Open Font License 1.1 (`mh2p/font/OFL.txt`, in the package `FONT-OFL.txt`).
 
 *Not affiliated with Porsche, Volkswagen, Audi, Apple or Google.*

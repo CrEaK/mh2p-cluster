@@ -174,7 +174,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
     private static final String SHOW_MARKER = "/mnt/app/eso/bin/apps/cluster/komo_show";
     private static final String FOLLOW_FLAG = "/tmp/komo_follow";
     private static final String HOOK_SWITCH = "/mnt/app/eso/bin/apps/cluster/komo_hook";
-    private static final String BUILD = "komo18";
+    private static final String BUILD = "komo23";
     /* the dio_manager hook keeps this file from a CarPlay session's start to its end (altscreen.so "ui2" and later) */
     private static final String PHONE_SESSION = "/tmp/altscreen_session";
     private static boolean sessionSeen, sessionEver, videoSeen;
@@ -236,6 +236,22 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
     private static int passedUnit;
     private static boolean passedRepeatSaid;
     private static boolean bargraphOn;
+    /*
+     * Far turns (see farDistance()): the integrations send no distance from 20 km on, so their subclasses hand
+     * the phone's metres over here. distCalls counts the distance calls that reached the proxy; tapValue/tapUnit
+     * is the last of them, which the integration's heartbeat keeps repeating while the turn is far.
+     */
+    private static final int FAR_METERS = 20000;
+    private static volatile int distCalls;
+    private static volatile boolean fed;
+    private static int tapValue = -1;
+    private static int tapUnit = -1;
+    private static boolean farOn;
+    private static int farStaleValue = -1;
+    private static int farStaleUnit;
+    private static long noNumberSince;
+    private static String noNumberWhy = "";
+    private static int noNumberLines;
     private static long destSec = -1L;      /* remaining seconds to the destination */
     private static int destMeters = -1;
     private static int destUnit;            /* BAP unit the phone wants: 0 metric, 4 miles */
@@ -314,7 +330,8 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             return null;
         }
         try {
-            if (!new File(MARKER).exists() && !new File(KOMO_MARKER).exists() && !new File(SHOW_MARKER).exists()) {
+            if (!new File(MARKER).exists() && !new File(KOMO_MARKER).exists() && !new File(SHOW_MARKER).exists()
+                    && !TurnAnimation.on()) {
                 return service;
             }
             Class ifc = Class.forName("de.audi.atip.interapp.combi.bap.navi.CombiBAPServiceNavi");
@@ -324,10 +341,12 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             }
             Object proxy = Proxy.newProxyInstance(ifc.getClassLoader(), new Class[] { ifc },
                     new HudTurnFeed(service, source));
+            fed = true;
             log("wrap " + source + ": feeding from " + service.getClass().getName() + ", level " + readLevel()
                     + ", cockpit box " + (komoOn() ? "on" : "off") + ", shown without an Audi route "
                     + (showOn() ? "on" : "off") + " (" + BUILD + ")");
             startWatch();
+            TurnAnimation.start();
             return proxy;
         } catch (Throwable t) {
             log("wrap " + source + " failed, service left alone: " + t);
@@ -405,6 +424,14 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
                 int value = ((Integer) a[0]).intValue();
                 int unit = ((Integer) a[1]).intValue();
                 boolean bar = ((Boolean) a[2]).booleanValue();
+                distCalls++;
+                tapValue = value;
+                tapUnit = unit;
+                if (farOn && value == farStaleValue && unit == farStaleUnit) {
+                    /* the heartbeat's repeat of the integration's last value while the turn is 20 km or more away */
+                    return;
+                }
+                farOn = false;
                 if (passedValue >= 0 && value == passedValue && unit == passedUnit) {
                     /* the heartbeat's repeat of the manoeuvre before, see passedDistance() */
                     if (!passedRepeatSaid) {
@@ -524,6 +551,56 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         bargraphOn = false;
     }
 
+    /** The distance calls that reached the proxy so far; FarDistance* read it before handing the integration a distance. */
+    public static int distanceCalls() {
+        return distCalls;
+    }
+
+    /*
+     * The phone's distance to the next turn, in metres, from the subclasses of the two integrations
+     * (FarDistanceCarPlay, FarDistanceAA), right after the integration had it. Both integrations send nothing
+     * at all from 20 km on ("out of BAP range" in their code): the box then showed the arrow with a faint
+     * blinking "in" and no number while CarPlay said 186 km (tester-02, S6, 2026-12-01). When the integration
+     * sent nothing for this distance (no call since callsBefore) and it is 20 km or more, it is shown here in
+     * whole kilometres (whole miles when the phone's last unit was imperial) in the box, the head-up display
+     * and the turn animation. BAP gets nothing more than before: whether the cockpit takes such values over
+     * BAP is not known. Below 20 km the integration's own value counts as before.
+     */
+    public static void farDistance(String source, int meters, int callsBefore) {
+        if (!fed || meters < FAR_METERS || distCalls != callsBefore) {
+            return;
+        }
+        try {
+            synchronized (LOCK) {
+                if (phoneGone || rgStatus != 1 || mainElement < 0) {
+                    return;
+                }
+                boolean imperial = tapUnit == 2 || tapUnit == 3 || tapUnit == 4 || tapUnit == 5 || tapUnit == 7;
+                int value = imperial ? (meters + 805) / 1609 * 10 : (meters + 500) / 1000 * 10;
+                int unit = imperial ? 4 : 1;
+                if (!farOn) {
+                    farOn = true;
+                    farStaleValue = tapValue;
+                    farStaleUnit = tapUnit;
+                    log(source + ": the turn is " + meters + " m away, the integration sends no distance from 20 km on:"
+                            + " shown as " + value / 10 + (imperial ? " mi" : " km") + " (box, head-up display, not BAP)"
+                            + (tapValue >= 0 ? ", its repeated " + tapValue + " unit " + tapUnit + " is ignored meanwhile" : ""));
+                }
+                boolean changed = value != distValue || unit != distUnit || bargraphOn;
+                distFresh = true;
+                distValue = value;
+                distUnit = unit;
+                bargraphOn = false;
+                lastSource = source;
+                if (changed) {
+                    push(source + " far distance");
+                }
+            }
+        } catch (Throwable t) {
+            note("far distance failed: " + t);
+        }
+    }
+
     /*
      * LOCK held. The phone's guidance ended: nothing of this route may be shown for the next one. Seen on
      * an A6, 2026-11-27: a route in one app, then one in another, and the box opened with the first app's
@@ -540,6 +617,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         distUnit = 0;
         passedValue = -1;
         bargraphOn = false;
+        farOn = false;
         road = "";
         signPost = "";
         destSec = -1L;
@@ -620,7 +698,8 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         RouteInfoElement second = copy(turn);
         String prefix = audiPrefix;
         second.distancePrefix = prefix != null ? prefix : "in";
-        second.decimalMark = decimalMark();
+        /* the turn element went without a mark only for a far distance (markFor()) */
+        second.decimalMark = turn.distance >= 0 && turn.decimalMark == null ? null : decimalMark();
         first.distanceToManeuver = second.distanceToManeuver;   /* as updateNextManeuver() does */
         applyDest(first);
         return new RouteInfoElement[] { first, second };
@@ -794,9 +873,47 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
 
     private static boolean tabHides() {
         try {
-            return mapShown && new File(TAB_SWITCH).exists() && (aaMapShown || new File(PHONE_MAP).exists());
+            return mapShown && !boxOnMap() && (aaMapShown || new File(PHONE_MAP).exists());
         } catch (Throwable t) {
             return false;
+        }
+    }
+
+    private static final String MAP_STORE = "/mnt/ota/modkit/turn_box_on_map.txt";
+
+    /**
+     * The box stays over the phone's map: what the cockpit menu's row "Turn Box on Map" stored (TurnBoxSetting,
+     * "1" or "0" in its file), and before the row was ever used the installer's choice (no komo_tab). Looked up
+     * every time, as the switch file was before.
+     */
+    static boolean boxOnMap() {
+        File f = new File(MAP_STORE);
+        if (f.exists() && f.length() > 0L) {
+            FileInputStream in = null;
+            try {
+                in = new FileInputStream(f);
+                return in.read() == '1';
+            } catch (Throwable t) {
+            } finally {
+                if (in != null) {
+                    try {
+                        in.close();
+                    } catch (Throwable t) {
+                    }
+                }
+            }
+        }
+        return !new File(TAB_SWITCH).exists();
+    }
+
+    /** The menu row was switched (TurnBoxSetting): the watcher looks at once. No LOCK, never throws. */
+    public static void boxOnMapChanged() {
+        try {
+            synchronized (WAKE) {
+                woken = true;
+                WAKE.notifyAll();
+            }
+        } catch (Throwable t) {
         }
     }
 
@@ -1108,6 +1225,9 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         followFlag(why);
         cluster(why);
         showBox(why);
+        numberWatch(why);
+        TurnAnimation.update(rgStatus == 1 && !phoneGone, mainElement, direction, sideStreets, nextMeters(),
+                distanceText(), "CarPlay".equals(lastSource));
         int level = readLevel();
         boolean active = level > 0 && rgStatus == 1 && mainElement >= 0;
         if (!active && !sentActive) {
@@ -1118,6 +1238,28 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             return;
         }
         send(h, level, active, why);
+    }
+
+    /*
+     * LOCK held. How long box and head-up display show the arrow without a number (only "in" next to it),
+     * one line each time the number comes back: tester-02 saw a short "in" alone now and then (S6,
+     * 2026-12-02), and the log said nothing about each distance. At most 300 lines a run.
+     */
+    private static void numberWatch(String why) {
+        boolean shown = rgStatus == 1 && mainElement >= 0 && !phoneGone;
+        boolean missing = shown && distValue < 0;
+        long now = System.currentTimeMillis();
+        if (missing && noNumberSince == 0) {
+            noNumberSince = now;
+            noNumberWhy = why;
+        } else if (!missing && noNumberSince != 0) {
+            if (noNumberLines < 300) {
+                ++noNumberLines;
+                log("box and head-up display without a distance for " + (now - noNumberSince) + " ms (from "
+                        + noNumberWhy + " to " + why + (shown ? ", now \"" + distanceText() + "\")" : ", guidance ended)"));
+            }
+            noNumberSince = 0;
+        }
     }
 
     /* LOCK held */
@@ -1307,6 +1449,19 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             mark = ownDecimal;
         }
         return mark != null ? mark : ",";
+    }
+
+    /*
+     * LOCK held. The mark for a turn element. A far distance (whole kilometres or miles from 20 on, see
+     * farDistance()) goes without one: FollowModeSceneUtils::format_distance then cuts the tenth off and prints
+     * "186 km" rather than "186,0 km".
+     */
+    private static String markFor() {
+        boolean wide = distUnit == 1 || distUnit == 4 || distUnit == 6 || distUnit == 7;
+        if (wide && distValue >= 200 && distValue % 10 == 0) {
+            return null;
+        }
+        return decimalMark();
     }
 
     /* LOCK held. Asks the navigation's distance formatter for the mark, once it is reachable. */
@@ -1504,7 +1659,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
              * cockpit's pair got the mark in mix(), the head-up display's pair did not: its "3 km" stood
              * next to the box's "3,9 km" (Q8, 2026-11-28). Audi's own element carries the mark in both.
              */
-            e.decimalMark = decimalMark();
+            e.decimalMark = markFor();
         } else {
             /* FollowModeSceneUtils::format_distance: a negative value empties number, unit and "in" */
             e.distance = -1;
@@ -2029,7 +2184,8 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         }
     }
 
-    private static void log(String line) {
+    /* package: TurnAnimation writes to the same log */
+    static void log(String line) {
         String text = System.currentTimeMillis() / 1000L + " s  " + line + "\n";
         synchronized (HudTurnFeed.class) {
             String path = new File(LOG_DIR).isDirectory() ? LOG_MAIN : LOG_TMP;

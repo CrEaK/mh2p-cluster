@@ -32,13 +32,41 @@ CarPlay has the same idea under another name: a second screen stream ("altScreen
 
 Around that: the steering-wheel roller's zoom steps are passed to the iPhone, the cockpit's view changes (large map, large gauges, the layouts) are passed on so the iPhone moves its cards, day and night are repeated for the cluster screen, and a checkbox in the cockpit's navigation menu switches back to the Audi map.
 
-## Turn data, the box and the head-up display (optional, since beta 5)
+## Turn data, the box and the head-up display (since beta 5)
 
 The original project sends the phone's next manoeuvre to the cockpit over BAP, the car's protocol between head unit and cluster. On the Audi units tested here the cockpit draws nothing from that alone. Audi's own turn box and the head-up display picture are drawn by the navigation program, from its own route.
 
 - `nav/HudTurnFeed` sits between the phone integrations and the HMI's navigation service. It forwards everything and also hands the phone's manoeuvre, distance, street and arrival time to the handlers that feed the cockpit box and the head-up display.
 - A small library in the navigation process (`dog.so`) makes the navigation's renderer draw its arrow scene, or the destination scene with the flag, for that manoeuvre although Audi has no route. This is the one place where a file of Audi's is changed: the navigation's `libwatchdog.so` gets one more dependency, so the library is loaded. The original is kept and put back on uninstall, byte for byte.
 - The library knows the two builds of the navigation program it was written for (P2711, P2873) and does nothing on any other. If the navigation restarts several times in a row with it, it stays off.
+- With CarPlay the turns come from a library in `dio_manager` (`dio_cluster.so`, the original project's CarPlay turn hook). Wired CarPlay runs in another process, so by cable the box and the head-up display get no turns.
+- When Audi's navigation starts its own route while the phone guides, the library lets go of its scene instead of stopping it, so Audi's route shows at once.
+
+## Turn animation (since beta 6)
+
+Shortly before a turn the box and the head-up display show the junction with an arrow and a bar that empties towards the turn. It is drawn by a program of its own, luka-dev's turn renderer `maneuver_render` (`src/maneuver_render/`, with a window part written for the MH2p), not by Audi's navigation.
+
+- `nav/TurnAnimation` in the Java part, behind `HudTurnFeed`, turns the phone's manoeuvre into the renderer's packets and sends them over a local socket, from 300 m before the turn on.
+- The renderer puts its own windows under the IDs of Audi's box ("20") and head-up display picture ("60"); the display manager shows the newest window of an ID. Between the turns it copies Audi's picture into them, so the box looks as before.
+- So that the display manager never picks Audi's windows again, `dog.so` renames them ("A20", "A60") when the navigation creates them. The renderer still finds them under those names.
+- `turn_anim.sh`, started at every boot, starts the renderer and starts it again if it ends.
+
+## CarPlay calls in the cockpit (since beta 6)
+
+While CarPlay runs, Audi's HMI tells the cockpit that the phone is in CarPlay mode, and the cockpit shows only a note. The phone part (`ClusterIntegration_Phone.jar`) shadows a set of Audi's phone classes:
+
+- Towards the cockpit (BAP), each phone keeps the values it had before CarPlay, or a hands-free phone stands in if there was none, so the phone tab, the phone key and the call popup work as with Bluetooth.
+- CarPlay's call state, signal and provider come from the HMI's own CarPlay interface (DSI) and are written into the models and BAP properties Audi's phone tab and popup read.
+- Answering, ending and dialling go back to CarPlay through the same interface; dialling uses Audi's own way to hand a `tel:` link to the iPhone.
+- A library in `dio_manager`, `carplay_phone.so` (`src/carplay_phone/`), reads the recent calls and favourites and the mute state from CarPlay's own messages to the car and hands them to the Java part through files in `/tmp`.
+
+## CarPlay beside the parking sensors (since beta 6)
+
+Audi's HMI takes the whole screen from the phone for every parking display, the sensor popup on the right half included. The parking part (`ClusterIntegration_ParkSensors.jar`) shadows the one class that decides this: for the sensors alone CarPlay keeps the screen, the camera and park assist take it as before, and afterwards the HMI returns to CarPlay instead of Audi's main menu. As an option it presses Audi's camera button in the popup itself when the sensors come on.
+
+## The Java files
+
+The Java part is split into jars so that each feature can be removed alone: `ClusterIntegration_Navigation.jar` (map, zoom, box, head-up display, animation), `ClusterIntegration_Phone.jar` (calls) and `ClusterIntegration_ParkSensors.jar` (parking), plus a small stand-in for a Porsche class the Audi image lacks.
 
 ## Installing and removing
 

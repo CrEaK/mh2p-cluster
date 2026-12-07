@@ -180,8 +180,9 @@ IDSIControllerStateListener {
             logChannel.log(100000, "[%1.<init>] Could not initialize StorageMountHandler: %2", (Object)LOGCLASS, (Object)e.toString());
         }
 
-        // Create AndroidAutoClusterIntegration with StorageMountHandler
-        this.clusterIntegration = new AndroidAutoClusterIntegration(storageMountHandler);
+        // Create AndroidAutoClusterIntegration with StorageMountHandler; the subclass also hands
+        // distances from 20 km on to the box and the head-up display (nav/FarDistanceAA)
+        this.clusterIntegration = new de.audi.app.terminalmode.smartphone.androidauto2.nav.FarDistanceAA(storageMountHandler);
         this.clusterIntegration.setLogger();
 
         // Lookup CombiBAPServiceNavi from OSGi registry
@@ -377,6 +378,29 @@ IDSIControllerStateListener {
         // while the CarPlay mirror renders and handed back afterwards.
         Object cp = startCarPlayClusterIntegration(iContext, logChannel);
         KombiMapGuard.start(iContext, this.clusterIntegration, cp);
+        // Read-only: logs the parking display and Audi's CarPlay screen takeover (PARK: lines).
+        de.audi.app.terminalmode.smartphone.androidauto2.nav.ParkWatch.start(iContext, this.clusterIntegration);
+        // CarPlay calls in the cockpit. Its classes are in ClusterIntegration_Phone.jar, which the
+        // installer adds only with carplay_phone=1 on Audi P2711/P2873; without that jar the first call
+        // fails with NoClassDefFoundError and Audi's phone stays as it is.
+        // The probe registers the CarPlay listener (and logs only with carplay_phone_log); the feeder
+        // puts CarPlay calls into the MMI's call models, for the cockpit's phone tab.
+        boolean phoneJar = true;
+        try {
+            de.audi.app.terminalmode.smartphone.androidauto2.nav.CarPlayPhoneProbe.start(iContext);
+        } catch (NoClassDefFoundError e) {
+            phoneJar = false;
+            logChannel.log(1000000, "[%1.<init>] CarPlay phone not installed (no ClusterIntegration_Phone.jar)", (Object)LOGCLASS);
+        } catch (Throwable t) {
+            logChannel.log(100000, "[%1.<init>] CarPlayPhoneProbe not started: %2", (Object)LOGCLASS, (Object)t.toString());
+        }
+        if (phoneJar) {
+            try {
+                de.audi.app.terminalmode.smartphone.androidauto2.nav.CarPlayCallFeeder.start();
+            } catch (Throwable t) {
+                logChannel.log(100000, "[%1.<init>] CarPlayCallFeeder not started: %2", (Object)LOGCLASS, (Object)t.toString());
+            }
+        }
     }
 
     /**
@@ -388,7 +412,8 @@ IDSIControllerStateListener {
     private static Object startCarPlayClusterIntegration(IContext iContext, LogChannel logChannel) {
         de.audi.app.terminalmode.smartphone.carplay.CarPlayClusterIntegration cp;
         try {
-            cp = new de.audi.app.terminalmode.smartphone.carplay.CarPlayClusterIntegration();
+            // the subclass also hands distances from 20 km on to the box and the head-up display
+            cp = new de.audi.app.terminalmode.smartphone.carplay.FarDistanceCarPlay();
             cp.loadConfig();
         } catch (Throwable t) {
             logChannel.log(100000, "[%1.<init>] CarPlayClusterIntegration not started: %2", (Object)LOGCLASS, (Object)t.toString());

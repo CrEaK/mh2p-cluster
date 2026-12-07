@@ -160,7 +160,7 @@ public class KombiMapGuard implements Runnable, ServiceTrackerCustomizer {
         }
         if (cpIntegration != null) {
             try {
-                cpStateField = cpIntegration.getClass().getDeclaredField("clusterState");
+                cpStateField = CarPlayMapSwitch.field(cpIntegration, "clusterState");  /* declared by the shipped class, cpIntegration is its subclass */
                 cpStateField.setAccessible(true);
                 log("also watching CarPlay mirror state (" + cpIntegration.getClass().getName() + ")");
             } catch (Throwable t) {
