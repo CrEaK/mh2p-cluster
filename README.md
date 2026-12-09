@@ -69,14 +69,21 @@ What people have reported so far. A tick means the map shows in the cockpit and 
 | A6 C8 | P2711 | not reported | ✓ | ImSundee |
 | A6 C8 2020 | `MH2p_AS_AUG35_P2873` | ✓ wireless and by cable, all three layouts | not reported | brian06100227 |
 | A6 C8 | `MH2p_ER_AUG35_P2873` | not reported | ✓, the picture smears at times ([#4](https://github.com/CrEaK/mh2p-cluster/issues/4)) | Lucain872 |
+| A6 C8 55 TFSI e 2020 | `MH2p_ER_AUG35_P2873` | ✓ wireless, beta 6 | not reported | yh49fnkzmh-design ([#30](https://github.com/CrEaK/mh2p-cluster/issues/30)) |
 | A6 C8 2018, small display between analogue dials (no full virtual cockpit) | `MH2p_ER_AUG33_P2711` | not tested (Android phone only) | ✓ with the picture moved in `config_overrides.txt` (`gal_h264.panX=0.35`, `gal_h264.panY=0.32`); tested with a build from October, not with beta 5 | DANNYB |
+| A7 C8 2020, layout Performance | `MH2p_ER_AUG35_P2711` | not reported | ✓ by cable and with an AAWireless adapter, beta 6; in the small Performance view only the left part of the map shows ([#31](https://github.com/CrEaK/mh2p-cluster/issues/31)) | Gorgos3 |
 | S6 C8, head-up display | `MH2p_ER_AUG35_P2873` | ✓ wireless, with the turn box and the head-up display arrow; beta 6: turn animation on the head-up display, CarPlay calls, call list and favourites in the cockpit | not reported | tester-02 |
+| S8 D5 2020 | P2873 | not reported | ✓ by cable, beta 6 | tod-irl ([#28](https://github.com/CrEaK/mh2p-cluster/issues/28)) |
 | e-tron 55, 2020 (UK, right-hand drive) | `MH2p_ER_AUG35_P2711` | ✓ wireless | ✓ | ap-hyperbole |
 | e-tron 2019 | `MH2p_AS_AUG35_P2711` | ✓ | not reported | holyglory0215 |
 | e-tron 2020 | not stated | ✓ wireless, cards sit a little towards the middle ([#8](https://github.com/CrEaK/mh2p-cluster/issues/8)) | not reported | CrociStrike030 |
+| e-tron 55 2019 (US), head-up display | `MH2p_US_AUG35_P2873` | ✓ wireless, with the turn box and the head-up display arrow (beta 5) | not reported | andy83-projects ([#25](https://github.com/CrEaK/mh2p-cluster/issues/25)) |
+| e-tron | P2873 (reported as P2783) | ✓ wireless, beta 6 | ✓, the map does not follow the e-tron layout ([#21](https://github.com/CrEaK/mh2p-cluster/issues/21)) | robinpalmberg97-pixel |
 | Q8 2019 | not stated | ✓ | not reported | Eazyeric911 |
 | Q8 2019, head-up display | P2711 | ✓ wireless; beta 6: turn animation on the head-up display, CarPlay calls in the cockpit | not reported | Alex1907 |
 | Q3 with Virtual Cockpit Plus | P2711 | ✓ with a test package that sets the cockpit size ([#6](https://github.com/CrEaK/mh2p-cluster/issues/6)) | not reported | RayaneAm |
+| Q3 F3 2019, Virtual Cockpit Plus | `MH2p_ER_AU_P2873` (as reported) | ✓ with `cockpit_size=1920x722` | not reported | carlomaiorano1987-cmd, KimioN42 ([#6](https://github.com/CrEaK/mh2p-cluster/issues/6)) |
+| Q3 Sportback | not stated | ✓ beta 6 | not reported | rikypessia-jpg ([#6](https://github.com/CrEaK/mh2p-cluster/issues/6)) |
 | Q7 | P2711 | not reported | ✓ | Bhushan Ahire |
 
 Known not to work: a unit where another patch replaced the MMI's start program, so the SD ModKit cannot set up its part that runs at every boot ([#9](https://github.com/CrEaK/mh2p-cluster/issues/9)).
@@ -178,7 +185,7 @@ Also:
 - **Yasar** for the dumps from a P2873 unit. Without them that software version would not be supported.
 - **Alex1907** for testing the head-up display over many rounds, with photos and logs each time.
 - **Treuce** and **tearfalls1987** for testing and field notes on P2873.
-- Everyone who tested, sent logs, photos and dumps: brian06100227, pbalazaar, ap-hyperbole, Eazyeric911, Lucain872, RayaneAm, tester-02, ImSundee, holyglory0215, CrociStrike030 and others.
+- Everyone who tested, sent logs, photos and dumps: brian06100227, pbalazaar, ap-hyperbole, Eazyeric911, Lucain872, RayaneAm, tester-02, ImSundee, holyglory0215, CrociStrike030, tod-irl, andy83-projects, robinpalmberg97-pixel, yh49fnkzmh-design, Gorgos3, carlomaiorano1987-cmd, KimioN42, rikypessia-jpg, gwaysama, Amrit-Padda and others.
 
 The Audi A6 C8 work in this fork (CarPlay map video, the hand-back to the Audi map, steering-wheel zoom, cockpit layouts, the turn box and the head-up display arrow, the turn animation, CarPlay calls in the cockpit, CarPlay beside the parking sensors) is by [CrEaK](https://github.com/CrEaK).
 
