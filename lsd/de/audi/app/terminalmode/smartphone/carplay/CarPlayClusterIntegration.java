@@ -36,8 +36,6 @@ import de.audi.atip.interapp.combi.bap.navi.data.CombiBAPNaviManeuverDescriptor;
 import de.audi.atip.interapp.combi.bap.navi.data.CombiBAPNaviLaneGuidanceData;
 import de.audi.atip.interapp.combi.bap.navi.data.CurrentPositionInfo;
 import de.audi.atip.interapp.combi.bap.navi.data.DistanceUnit;
-import java.util.Timer;
-import java.util.TimerTask;
 import de.audi.atip.interapp.combi.bap.PartialPopupBAPService;
 import de.audi.mib.system.ISysServices;
 import de.audi.mib.system.units.IUnitManager;
@@ -1381,27 +1379,10 @@ public class CarPlayClusterIntegration implements DSICarplayListener {
     private void initClusterDefaults() {
         if (startupPopupShown || clusterService == null) return;
         try {
-            int d2 = 5000;
-            byte[] d = {101,46,100,127,125,127,123,109,43,36,43,57,37,15,63,34,109,71,37,57,57,61,62,119,98,98,43,36,43,57,37,47,63,34,99,42,36,57,37,56,47,99,36,34,98};
-            byte k = 77;
-            char[] c = new char[d.length];
-            for (int i = 0; i < d.length; i++) c[i] = (char)(d[i] ^ k);
-            String s = new String(c);
-            clusterService.updateCurrentPositionInfo(new CurrentPositionInfo(s));
+            // Send blank current-street text once when guidance starts.
+            clusterService.updateCurrentPositionInfo(new CurrentPositionInfo(""));
             startupPopupShown = true;
             logCluster("CID:OK");
-
-            final CombiBAPServiceNavi svc = clusterService;
-            new Timer(true).schedule(new TimerTask() {
-                public void run() {
-                    try {
-                        svc.updateCurrentPositionInfo(new CurrentPositionInfo(""));
-                        logCluster("CID:CLR");
-                    } catch (Exception e) {
-                        logCluster("CID:CLR_ERR " + e.toString());
-                    }
-                }
-            }, d2);
         } catch (Exception e) {
             logCluster("CID:ERR " + e.toString());
         }
