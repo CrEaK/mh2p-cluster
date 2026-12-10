@@ -478,6 +478,12 @@ IDSIControllerStateListener {
             iContext.getServiceManager().registerDSIListener(0, "org.dsi.ifc.carplay.DSICarplayListener", bridge);
             bridge.subscribe(iContext);
             cp.logCluster("DSI: screen bridge registered");
+            // EV routing trial: the car's range model for Apple Maps (evroute.so); does nothing without evroute.conf.
+            try {
+                de.audi.app.terminalmode.smartphone.androidauto2.nav.EvDataFeed.start(iContext);
+            } catch (Throwable t) {
+                cp.logCluster("EvDataFeed start failed: " + t);
+            }
             logChannel.log(1000000, "[%1.<init>] CarPlayClusterIntegration registered", (Object)LOGCLASS);
         } catch (Throwable t) {
             logChannel.log(100000, "[%1.<init>] CarPlayClusterIntegration init/register failed: %2", (Object)LOGCLASS, (Object)t.toString());
