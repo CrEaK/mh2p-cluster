@@ -7,9 +7,10 @@ name=Audi e-tron
 # e-tron 55: CCS DC peak ~150 kW; AC 11 kW onboard charger (19.2 kW was optional in the US)
 dc_max_w=150000
 ac_max_w=11000
-# 0xA101 goes out only with live SOC and range from EvDataFeed (/tmp/evdata) no older than
-# live_max_age_s (it is rewritten only on change, so allow for a parked car)
-live_max_age_s=600
+# 0xA101 goes out only with live SOC and range from EvDataFeed (/tmp/evdata). EvDataFeed rewrites
+# that file at least every interval_s; it counts as stale after 3 x interval_s, or after
+# live_max_age_s if that is set and longer:
+#live_max_age_s=30
 # debug only: test_values=1 also sends the static values below when there is no live data
 test_values=0
 max_wh=86500

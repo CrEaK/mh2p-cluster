@@ -6,6 +6,8 @@
  * iPhone as VehicleStatusUpdate (0xA101) for Apple Maps EV routing.
  *
  *  - /tmp/evdata                      key=value snapshot ending in end=1, rewritten on every change
+ *                                     and at least every interval_s (evroute.conf) as a heartbeat:
+ *                                     evroute stops sending when the file goes stale
  *  - /mnt/ota/modkit/Logs/evdata.log  every callback with all fields (first 20 per callback, then
  *                                     every 50th), for working out the unit codes on the car;
  *                                     rotates to evdata.log.1 at 400 KB
@@ -18,7 +20,9 @@
  */
 package de.audi.app.terminalmode.smartphone.androidauto2.nav;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileReader;
 import java.io.FileOutputStream;
 import java.io.FileWriter;
 import java.lang.reflect.Field;
@@ -54,6 +58,7 @@ public final class EvDataFeed implements InvocationHandler, ServiceTrackerCustom
     private static final int[] HYB_ATTRS = { 2, 8 };
 
     private static EvDataFeed instance;
+    private static int heartbeatS = 10;   /* interval_s from evroute.conf, same clamp as evroute.c */
 
     private final IContext context;
     private final String trackedIfc;
@@ -81,9 +86,60 @@ public final class EvDataFeed implements InvocationHandler, ServiceTrackerCustom
             instance = new EvDataFeed(context, ECO_IFC, ECO_LSN, ECO_ATTRS);
             instance.open();
             new EvDataFeed(context, HYB_IFC, HYB_LSN, HYB_ATTRS).open();
+            startHeartbeat();
         } catch (Throwable t) {
             log("start failed: " + t);
         }
+    }
+
+    /* Rewrites the snapshot every interval_s even when nothing changed (a parked car can stay quiet
+     * for minutes), so its age tells evroute whether this feed is still alive. ts keeps the time of
+     * the last real change. */
+    private static void startHeartbeat() {
+        heartbeatS = readIntervalS();
+        try {
+            Thread t = new Thread(new Runnable() {
+                public void run() {
+                    while (true) {
+                        try {
+                            Thread.sleep(heartbeatS * 1000L);
+                        } catch (InterruptedException e) {
+                            return;
+                        }
+                        heartbeat();
+                    }
+                }
+            }, "EvDataFeedHeartbeat");
+            t.setDaemon(true);
+            t.setPriority(Thread.MIN_PRIORITY);
+            t.start();
+            log("heartbeat: every " + heartbeatS + " s");
+        } catch (Throwable t) {
+            log("heartbeat thread failed (evroute stops sending when the file goes stale): " + t);
+        }
+    }
+
+    /* same lock as handle(), so a heartbeat never interleaves with a change */
+    private static synchronized void heartbeat() {
+        if (!values.isEmpty()) write();
+    }
+
+    private static int readIntervalS() {
+        int s = 10;
+        BufferedReader r = null;
+        try {
+            r = new BufferedReader(new FileReader(CONF));
+            String line;
+            while ((line = r.readLine()) != null) {
+                line = line.trim();
+                if (line.startsWith("interval_s=")) s = Integer.parseInt(line.substring(11).trim());
+            }
+        } catch (Throwable t) {
+            log("interval_s not read, using " + s + ": " + t);
+        } finally {
+            try { if (r != null) r.close(); } catch (Throwable ignore) { }
+        }
+        return s < 5 ? 5 : s;
     }
 
     private void open() {

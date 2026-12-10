@@ -88,7 +88,7 @@ int ev_live_apply(const ev_live_t *lv, ev_status_t *st);
  * (applied & 3 == 3, -1 = file missing or unparseable) and the snapshot must be at most max_age_s
  * old (age_s < 0 = unknown, treated as stale). test_values=1 (debug only) also allows sending the
  * static evroute.conf values. Never sends made-up numbers otherwise. */
-#define EV_LIVE_MAX_AGE_S 600     /* EvDataFeed rewrites only on change: allow a quiet parked car */
+#define EV_LIVE_AGE_INTERVALS 3   /* default max age: EvDataFeed rewrites at least every interval_s */
 int ev_status_ready(int applied, long age_s, long max_age_s, int test_values);
 
 /* Consumption contract (model 12582921) from the car's speed and grade tables; aux_w is the

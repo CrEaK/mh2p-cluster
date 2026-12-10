@@ -239,24 +239,24 @@ static void test_aux(void) {
 }
 
 static void test_status_ready(void) {
-    CHECK(ev_status_ready(3, 5, 600, 0) == 1);
-    CHECK(ev_status_ready(3 | 4 | 8, 600, 600, 0) == 1);
-    CHECK(ev_status_ready(-1, 5, 600, 0) == 0);    /* /tmp/evdata missing or unparseable */
-    CHECK(ev_status_ready(1, 5, 600, 0) == 0);     /* SOC but no range */
-    CHECK(ev_status_ready(2, 5, 600, 0) == 0);     /* range but no SOC */
-    CHECK(ev_status_ready(0, 5, 600, 0) == 0);
-    CHECK(ev_status_ready(3, 601, 600, 0) == 0);   /* stale: EvDataFeed stopped writing */
-    CHECK(ev_status_ready(3, -1, 600, 0) == 0);    /* age unknown */
-    CHECK(ev_status_ready(-1, -1, 600, 1) == 1);   /* debug: static test values allowed */
+    CHECK(ev_status_ready(3, 5, 30, 0) == 1);
+    CHECK(ev_status_ready(3 | 4 | 8, 30, 30, 0) == 1);
+    CHECK(ev_status_ready(-1, 5, 30, 0) == 0);    /* /tmp/evdata missing or unparseable */
+    CHECK(ev_status_ready(1, 5, 30, 0) == 0);     /* SOC but no range */
+    CHECK(ev_status_ready(2, 5, 30, 0) == 0);     /* range but no SOC */
+    CHECK(ev_status_ready(0, 5, 30, 0) == 0);
+    CHECK(ev_status_ready(3, 31, 30, 0) == 0);   /* stale: EvDataFeed stopped writing */
+    CHECK(ev_status_ready(3, -1, 30, 0) == 0);    /* age unknown */
+    CHECK(ev_status_ready(-1, -1, 30, 1) == 1);   /* debug: static test values allowed */
 
     /* the real gate: a bad unit leaves SOC/energy out, so nothing is sent */
     ev_live_t lv;
     ev_status_t st = { 0, 69200, 86500, 80000, 300, 380, 0, "{}", "{}" };
-    CHECK(ev_live_parse(SAMPLE, &lv) == 1 && ev_status_ready(ev_live_apply(&lv, &st), 0, 600, 0) == 1);
+    CHECK(ev_live_parse(SAMPLE, &lv) == 1 && ev_status_ready(ev_live_apply(&lv, &st), 0, 30, 0) == 1);
     char bad[2048];
     snprintf(bad, sizeof bad, "%s", SAMPLE);
     char *u = strstr(bad, "residual_energy.unit=1"); u[21] = '2';
-    CHECK(ev_live_parse(bad, &lv) == 1 && ev_status_ready(ev_live_apply(&lv, &st), 0, 600, 0) == 0);
+    CHECK(ev_live_parse(bad, &lv) == 1 && ev_status_ready(ev_live_apply(&lv, &st), 0, 30, 0) == 0);
 }
 
 static void test_smooth_max(void) {

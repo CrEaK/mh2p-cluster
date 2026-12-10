@@ -12,7 +12,8 @@
  *   identify=1  phase 2a: advertise the e-tron as an EV in Identify (0x1D01)
  *   status=1    phase 2b: answer 0xA100 with 0xA101 VehicleStatusUpdate every interval_s, but only
  *               once live SOC and range have been read from /tmp/evdata, and not while that file is
- *               older than live_max_age_s (EvDataFeed stopped or never started)
+ *               older than live_max_age_s (default 3 x interval_s; EvDataFeed rewrites it at least
+ *               every interval_s, so an old file means it stopped or never started)
  *   test_values=1  debug only: send the static evroute.conf values when there is no live data
  *
  * Log: /mnt/ota/modkit/Logs/evroute-runtime.log (dio_manager runs as user carplay; that folder is
@@ -51,7 +52,7 @@ static fn_viewctor_t view_ctor;
 static int g_enabled, g_identify, g_status;
 static int g_interval_s = 10;
 static int g_test_values;              /* debug: static conf values allowed without live data */
-static long g_live_max_age_s = EV_LIVE_MAX_AGE_S;
+static long g_live_max_age_s;          /* 0: EV_LIVE_AGE_INTERVALS x interval_s */
 static char g_name[64] = "Audi e-tron";
 static ev_vehicle_t g_veh;
 static ev_status_t  g_st;
@@ -130,7 +131,9 @@ static void load_conf(void) {
     }
     fclose(f);
     if (g_interval_s < 5) g_interval_s = 5;
-    if (g_live_max_age_s < 3L * g_interval_s) g_live_max_age_s = 3L * g_interval_s;
+    /* EvDataFeed's heartbeat rewrites /tmp/evdata every interval_s; never below that limit */
+    if (g_live_max_age_s < (long)EV_LIVE_AGE_INTERVALS * g_interval_s)
+        g_live_max_age_s = (long)EV_LIVE_AGE_INTERVALS * g_interval_s;
     g_veh.name = g_name;
     g_st.min_wh = 0;
     /* 32-bit only: no 64-bit division helper (__aeabi_uldivmod) needed at runtime */
