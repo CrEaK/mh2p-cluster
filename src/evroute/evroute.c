@@ -10,7 +10,10 @@
  * original message on unchanged.
  *
  *   identify=1  phase 2a: advertise the e-tron as an EV in Identify (0x1D01)
- *   status=1    phase 2b: answer 0xA100 with 0xA101 VehicleStatusUpdate every interval_s
+ *   status=1    phase 2b: answer 0xA100 with 0xA101 VehicleStatusUpdate every interval_s, but only
+ *               once live SOC and range have been read from /tmp/evdata, and not while that file is
+ *               older than live_max_age_s (EvDataFeed stopped or never started)
+ *   test_values=1  debug only: send the static evroute.conf values when there is no live data
  *
  * Log: /mnt/ota/modkit/Logs/evroute-runtime.log (dio_manager runs as user carplay; that folder is
  * world-writable and the ModKit copies it to the card on the next insert, no SSH needed).
@@ -25,6 +28,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <stdint.h>
+#include <sys/stat.h>
 
 #define CONF_PATH   "/mnt/app/eso/bin/apps/cluster/evroute.conf"
 #define LOG_PATH    "/mnt/ota/modkit/Logs/evroute-runtime.log"  /* not evroute.log: the card is FAT (case-insensitive) and the ModKit writes Logs/EvRoute.log for the mod install */
@@ -46,6 +50,8 @@ static fn_viewctor_t view_ctor;
 
 static int g_enabled, g_identify, g_status;
 static int g_interval_s = 10;
+static int g_test_values;              /* debug: static conf values allowed without live data */
+static long g_live_max_age_s = EV_LIVE_MAX_AGE_S;
 static char g_name[64] = "Audi e-tron";
 static ev_vehicle_t g_veh;
 static ev_status_t  g_st;
@@ -110,6 +116,8 @@ static void load_conf(void) {
         if (!strcmp(line, "identify")) g_identify = atoi(v);
         else if (!strcmp(line, "status")) g_status = atoi(v);
         else if (!strcmp(line, "interval_s")) g_interval_s = atoi(v);
+        else if (!strcmp(line, "test_values")) g_test_values = atoi(v);
+        else if (!strcmp(line, "live_max_age_s")) g_live_max_age_s = atol(v);
         else if (!strcmp(line, "name")) snprintf(g_name, sizeof g_name, "%s", v);
         else if (!strcmp(line, "dc_max_w")) g_veh.dc_max_w = (uint32_t)strtoul(v, 0, 10);
         else if (!strcmp(line, "ac_max_w")) g_veh.ac_max_w = (uint32_t)strtoul(v, 0, 10);
@@ -122,6 +130,7 @@ static void load_conf(void) {
     }
     fclose(f);
     if (g_interval_s < 5) g_interval_s = 5;
+    if (g_live_max_age_s < 3L * g_interval_s) g_live_max_age_s = 3L * g_interval_s;
     g_veh.name = g_name;
     g_st.min_wh = 0;
     /* 32-bit only: no 64-bit division helper (__aeabi_uldivmod) needed at runtime */
@@ -138,7 +147,8 @@ static void load_conf(void) {
 }
 
 /* Live values from the HMI's EvDataFeed (/tmp/evdata). Anything missing or in an unexpected unit
- * keeps the static evroute.conf value. Charging curve: placeholder until measured on a DC charge. */
+ * keeps the previous value; send_status() only sends when SOC and range came from this read (or
+ * test_values=1). Charging curve: placeholder until measured on a DC charge. */
 #define EVDATA_PATH "/tmp/evdata"
 static const uint32_t CHARGE_W[11] = { 150000, 150000, 150000, 150000, 150000, 150000,
                                        150000, 140000, 100000, 60000, 30000 };
@@ -146,6 +156,14 @@ static char g_live_charging[JSON_MAX], g_live_consumption[JSON_MAX];
 static ev_smooth_t g_smooth;
 static double g_aux_w = EV_AUX_DEFAULT_W;
 static time_t g_last_live;
+
+/* seconds since /tmp/evdata was last written, -1 if it is not there */
+static long live_age_s(void) {
+    struct stat sb;
+    if (stat(EVDATA_PATH, &sb) != 0) return -1;
+    long age = (long)(time(NULL) - sb.st_mtime);
+    return age < 0 ? 0 : age;   /* clock set back: treat as just written */
+}
 
 static int load_live(void) {
     char text[4096];
@@ -166,7 +184,17 @@ static int load_live(void) {
 
 /* view layout (libesoiap2 MessageView, see dio_manager_preload.c): [0] vtable, [1] begin, [2] end */
 static void send_status(void *session) {
+    long age = live_age_s();
     int live = load_live();
+    static int was_ready = -1;
+    int ready = ev_status_ready(live, age, g_live_max_age_s, g_test_values);
+    if (ready != was_ready) {
+        elog(ready ? "0xA101 on: live=%d age_s=%ld test_values=%ld"
+                   : "0xA101 held: no fresh live SOC+range (live=%d age_s=%ld max=%ld), nothing sent",
+             live, age, ready ? (long)g_test_values : g_live_max_age_s);
+        was_ready = ready;
+    }
+    if (!ready) { g_last_sent = time(NULL); return; }   /* look again next interval */
     uint8_t frame[2 * JSON_MAX + 256], view[16];
     size_t n = ev_build_status(frame, sizeof frame, &g_st);
     if (!n || !view_ctor || !real_deploy) { elog("status: build/symbols failed (n=%u)", (unsigned)n); return; }
@@ -249,6 +277,7 @@ __attribute__((constructor)) static void evroute_load(void) {
     load_conf();
     if (!g_enabled) return;
     view_ctor = (fn_viewctor_t)dlsym(RTLD_DEFAULT, SYM_VIEWCTOR);
-    elog("=== evroute loaded pid=%d identify=%d status=%d name=\"%s\" dc=%u ac=%u view_ctor=%p ===",
-         (int)getpid(), g_identify, g_status, g_name, g_veh.dc_max_w, g_veh.ac_max_w, (void *)view_ctor);
+    elog("=== evroute loaded pid=%d identify=%d status=%d test_values=%d live_max_age_s=%ld name=\"%s\" dc=%u ac=%u view_ctor=%p ===",
+         (int)getpid(), g_identify, g_status, g_test_values, g_live_max_age_s, g_name, g_veh.dc_max_w,
+         g_veh.ac_max_w, (void *)view_ctor);
 }

@@ -2,7 +2,7 @@
 
 **Trial, off by default.** Switch it on with `ev_routing=1` in `Mods/ClusterIntegration/settings.txt`, with `Mods/EvRoute` on the card; `ev_routing=0` (or removing the key) takes it off at the next insert. Developed and verified on a 2019 e-tron (US, `MH2p_US_AUG35_P2873`). Plan, evidence and phases: [docs/ev-routing/PLAN.md](../../docs/ev-routing/PLAN.md) (issue numbers there refer to andy83-projects/mh2p-cluster).
 
-`evroute.conf` carries the e-tron 55's values (name, CCS 150 kW, AC 11 kW); other EVs need their own. The live values (SOC, energy, range, the car's consumption model, auxiliary power) come from the car through `EvDataFeed`; the charging curve is still a placeholder.
+`evroute.conf` carries the e-tron 55's values (name, CCS 150 kW, AC 11 kW); other EVs need their own. The live values (SOC, energy, range, the car's consumption model, auxiliary power) come from the car through `EvDataFeed`; the charging curve is still a placeholder. `0xA101` only goes out once live SOC and range have been read, and stops while `/tmp/evdata` is missing, unreadable or older than `live_max_age_s` (default 600 s; `EvDataFeed` rewrites it only on change). The static `max_wh`/`soc_e3`/`range_km` values in `evroute.conf` are sent only with the debug switch `test_values=1`.
 
 | File | What it is |
 |---|---|

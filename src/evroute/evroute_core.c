@@ -320,6 +320,12 @@ int ev_live_apply(const ev_live_t *lv, ev_status_t *st) {
     return applied;
 }
 
+int ev_status_ready(int applied, long age_s, long max_age_s, int test_values) {
+    if (test_values) return 1;
+    if (applied < 0 || (applied & 3) != 3) return 0;
+    return age_s >= 0 && age_s <= max_age_s;
+}
+
 size_t ev_consumption_json(char *out, size_t cap, const ev_live_t *lv, double aux_w) {
     if (!out || !lv || !lv->has_cons || !lv->has_grade) return 0;
     size_t n = 0;

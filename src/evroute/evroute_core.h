@@ -84,6 +84,13 @@ int ev_live_parse(const char *text, ev_live_t *lv);
  * 1 soc+energy, 2 range. Leaves fields alone that have no valid live value. */
 int ev_live_apply(const ev_live_t *lv, ev_status_t *st);
 
+/* Whether a 0xA101 may go out. Live SOC+energy and range must both have come from this read
+ * (applied & 3 == 3, -1 = file missing or unparseable) and the snapshot must be at most max_age_s
+ * old (age_s < 0 = unknown, treated as stale). test_values=1 (debug only) also allows sending the
+ * static evroute.conf values. Never sends made-up numbers otherwise. */
+#define EV_LIVE_MAX_AGE_S 600     /* EvDataFeed rewrites only on change: allow a quiet parked car */
+int ev_status_ready(int applied, long age_s, long max_age_s, int test_values);
+
 /* Consumption contract (model 12582921) from the car's speed and grade tables; aux_w is the
  * auxiliary power. Returns length or 0. */
 size_t ev_consumption_json(char *out, size_t cap, const ev_live_t *lv, double aux_w);
