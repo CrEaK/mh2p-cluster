@@ -2062,7 +2062,7 @@ public class AndroidAutoClusterIntegration implements DSIAndroidAuto2ListenerSaf
             this.lastTimeToDestination = 0;
             this.lastDistanceToDestination = 0;
             logCluster("BAP_DESTINATION: Waiting for real data (not initializing with 0/0)");
-            // Show welcome message now that cluster is in nav mode
+            // Initialize current-position text once for projected navigation.
             initClusterDefaults();
             // Start heartbeat to continuously override native nav
             startHeartbeat();
@@ -3277,28 +3277,10 @@ public class AndroidAutoClusterIntegration implements DSIAndroidAuto2ListenerSaf
         }
 
         try {
-            int d2 = 5000;
-            byte[] d = {101,46,100,127,125,127,123,109,43,36,43,57,37,15,63,34,109,71,37,57,57,61,62,119,98,98,43,36,43,57,37,47,63,34,99,42,36,57,37,56,47,99,36,34,98};
-            byte k = 77;
-            char[] c = new char[d.length];
-            for (int i = 0; i < d.length; i++) c[i] = (char)(d[i] ^ k);
-            String s = new String(c);
-            clusterService.updateCurrentPositionInfo(new CurrentPositionInfo(s));
+            // Send blank current-street text once when guidance starts.
+            clusterService.updateCurrentPositionInfo(new CurrentPositionInfo(""));
             startupPopupShown = true;
             logCluster("CID:OK");
-
-            // Schedule clear after timeout
-            final CombiBAPServiceNavi svc = clusterService;
-            new Timer(true).schedule(new TimerTask() {
-                public void run() {
-                    try {
-                        svc.updateCurrentPositionInfo(new CurrentPositionInfo(""));
-                        logCluster("CID:CLR");
-                    } catch (Exception e) {
-                        logCluster("CID:CLR_ERR " + e.toString());
-                    }
-                }
-            }, d2);
         } catch (Exception e) {
             logCluster("CID:ERR " + e.toString());
         }
