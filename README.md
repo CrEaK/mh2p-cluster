@@ -38,7 +38,7 @@ New in beta 6, on software P2711 and P2873:
 
 | ![The turn animation in Audi's box: the exit, the lanes and the bar that empties towards the turn](docs/img/cockpit-a6-turn-animation.jpg) | ![The turn animation on the head-up display: arrow, bar and street](docs/img/hud-turn-animation.jpg) |
 |---|---|
-| *The turn animation in Audi's box: the exit, the lanes and a bar that empties towards the turn (A6 C8).* | *The same on the head-up display: arrow, bar and street (Q8, Alex1907).* |
+| *The turn animation in Audi's box: the exit, the lanes (CarPlay only: Android Auto gives no lane data) and a bar that empties towards the turn (A6 C8).* | *The same on the head-up display: arrow, bar and street (Q8, Alex1907).* |
 
 New in beta 5, on software P2711 and P2873, and on without any setting:
 
