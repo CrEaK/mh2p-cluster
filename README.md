@@ -87,6 +87,7 @@ What people have reported so far. A tick means the map shows in the cockpit and 
 | Q3 Sportback | not stated | ✓ beta 6 | not reported | rikypessia-jpg ([#6](https://github.com/CrEaK/mh2p-cluster/issues/6)) |
 | Q7 | P2711 | not reported | ✓ | Bhushan Ahire |
 | Q7 2020 (EU), no head-up display | `MH2p_ER_AUG35_P2711` | ✓ wireless, with the turn box, beta 6 | not tested | auster80 ([#41](https://github.com/CrEaK/mh2p-cluster/issues/41)) |
+| Q7 2020 (US), head-up display | `MH2p_US_AUG35_P2873` | ✓ beta 6, with Google Maps and Waze; the head-up display and the phone tab work | not reported | ItsMeShotgun ([#46](https://github.com/CrEaK/mh2p-cluster/issues/46)) |
 
 Known not to work: a unit where another patch replaced the MMI's start program, so the SD ModKit cannot set up its part that runs at every boot ([#9](https://github.com/CrEaK/mh2p-cluster/issues/9)).
 
@@ -187,7 +188,7 @@ Also:
 - **Yasar** for the dumps from a P2873 unit. Without them that software version would not be supported.
 - **Alex1907** for testing the head-up display over many rounds, with photos and logs each time.
 - **Treuce** and **tearfalls1987** for testing and field notes on P2873.
-- Everyone who tested, sent logs, photos and dumps: brian06100227, pbalazaar, ap-hyperbole, Eazyeric911, Lucain872, RayaneAm, tester-02, ImSundee, holyglory0215, CrociStrike030, tod-irl, andy83-projects, robinpalmberg97-pixel, yh49fnkzmh-design, Gorgos3, carlomaiorano1987-cmd, KimioN42, rikypessia-jpg, gwaysama, Amrit-Padda, auster80, hma675ytp-afk and others.
+- Everyone who tested, sent logs, photos and dumps: brian06100227, pbalazaar, ap-hyperbole, Eazyeric911, Lucain872, RayaneAm, tester-02, ImSundee, holyglory0215, CrociStrike030, tod-irl, andy83-projects, robinpalmberg97-pixel, yh49fnkzmh-design, Gorgos3, carlomaiorano1987-cmd, KimioN42, rikypessia-jpg, gwaysama, Amrit-Padda, auster80, hma675ytp-afk, ItsMeShotgun and others.
 
 The Audi A6 C8 work in this fork (CarPlay map video, the hand-back to the Audi map, steering-wheel zoom, cockpit layouts, the turn box and the head-up display arrow, the turn animation, CarPlay calls in the cockpit, CarPlay beside the parking sensors) is by [CrEaK](https://github.com/CrEaK).
 
