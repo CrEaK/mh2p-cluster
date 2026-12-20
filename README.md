@@ -82,6 +82,7 @@ What people have reported so far. A tick means the map shows in the cockpit and 
 | e-tron | P2873 (reported as P2783) | ✓ wireless, beta 6 | ✓, the map does not follow the e-tron layout ([#21](https://github.com/CrEaK/mh2p-cluster/issues/21)) | robinpalmberg97-pixel |
 | Q8 2019 | not stated | ✓ | not reported | Eazyeric911 |
 | Q8 2019, head-up display | P2711 | ✓ wireless; beta 6: turn animation on the head-up display, CarPlay calls in the cockpit | not reported | Alex1907 |
+| Q8 2020, no head-up display | `MH2p_ER_AUG35_P2711` (as reported, noted before a software update) | ✓ wireless, beta 6 | not reported | mariusmonoranu-sys ([#52](https://github.com/CrEaK/mh2p-cluster/issues/52)) |
 | Q3 with Virtual Cockpit Plus | P2711 | ✓ with a test package that sets the cockpit size ([#6](https://github.com/CrEaK/mh2p-cluster/issues/6)) | not reported | RayaneAm |
 | Q3 F3 2019, Virtual Cockpit Plus | `MH2p_ER_AU_P2873` (as reported) | ✓ with `cockpit_size=1920x722` | not reported | carlomaiorano1987-cmd, KimioN42 ([#6](https://github.com/CrEaK/mh2p-cluster/issues/6)) |
 | Q3 Sportback | not stated | ✓ beta 6 | not reported | rikypessia-jpg ([#6](https://github.com/CrEaK/mh2p-cluster/issues/6)) |
