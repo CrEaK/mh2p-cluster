@@ -77,6 +77,7 @@ What people have reported so far. A tick means the map shows in the cockpit and 
 | S8 D5 2020 | P2873 | not reported | ✓ by cable, beta 6 | tod-irl ([#28](https://github.com/CrEaK/mh2p-cluster/issues/28)) |
 | e-tron 55, 2020 (UK, right-hand drive) | `MH2p_ER_AUG35_P2711` | ✓ wireless | ✓ | ap-hyperbole |
 | e-tron 2019 | `MH2p_AS_AUG35_P2711` | ✓ | not reported | holyglory0215 |
+| e-tron 2019 (US), no head-up display | `MH2p_US_AUG35_P2711` | ✓ wireless, beta 6, with the turn box on the map | not reported | andrewkirc ([#54](https://github.com/CrEaK/mh2p-cluster/issues/54)) |
 | e-tron 2020 | not stated | ✓ wireless, cards sit a little towards the middle ([#8](https://github.com/CrEaK/mh2p-cluster/issues/8)) | not reported | CrociStrike030 |
 | e-tron 55 2019 (US), head-up display | `MH2p_US_AUG35_P2873` | ✓ wireless, with the turn box and the head-up display arrow (beta 5) | not reported | andy83-projects ([#25](https://github.com/CrEaK/mh2p-cluster/issues/25)) |
 | e-tron | P2873 (reported as P2783) | ✓ wireless, beta 6 | ✓, the map does not follow the e-tron layout ([#21](https://github.com/CrEaK/mh2p-cluster/issues/21)) | robinpalmberg97-pixel |
