@@ -42,6 +42,10 @@ New in beta 7, on software P2711 and P2873:
 - The cockpit's call list no longer shows the calls of the previous connection after the iPhone connects again.
 - **EV routing, a trial**, off unless `ev_routing=1`: Apple Maps gets an e-tron as an electric vehicle, with state of charge and range, for the battery on arrival and charging stops. By andy83-projects, developed on his e-tron 55 (US, P2873). See [src/evroute/README.md](src/evroute/README.md).
 
+![Apple Maps through CarPlay on the MMI of an e-tron, the arrival card shows 79% battery on arrival](docs/img/carplay-ev-routing.jpg)
+
+*EV routing: Apple Maps on the MMI with the battery level on arrival (e-tron, andy83-projects). The picture was processed with an image model before it was posted and is not an untouched photo.*
+
 New in beta 6, on software P2711 and P2873:
 
 - **CarPlay calls in the cockpit's phone tab**, on without any setting, in place of Audi's note "Your iPhone is in Apple CarPlay mode". The call shows with name, state and duration; answer, decline, end it and mute the microphone from the steering wheel or the cockpit. Audi's call popup comes up in the cockpit for an incoming CarPlay call, with "mute ringtone". The status bar shows the iPhone's signal and provider.
