@@ -55,6 +55,28 @@ if [[ -x "/eso/bin/apps/cluster/turn_anim.sh" && -f "/eso/bin/apps/cluster/turn_
         print "persist: started turn_anim.sh pid $!" >> "$DAEMON_LOG" 2>/dev/null
 fi
 
+# Android Auto in gal: aa_nav.so writes /tmp/aa_nav.log (aa_navprobe.so of the
+# navprobe test packages /tmp/aa_navprobe.log), gone after the next boot. Copy
+# it to the ModKit log folder (the next ModKit run brings it to Logs/ on the
+# card) once a minute when it changed.
+for AAL in aa_nav aa_navprobe; do
+        [[ -f /eso/bin/apps/cluster/$AAL.so ]] || continue
+        AALC="${AAL%%_*}-${AAL#*_}"         # aa-nav.log, aa-navprobe.log on the card
+        (
+                last=""
+                while [[ -f /eso/bin/apps/cluster/$AAL.so ]]; do
+                        sleep 60
+                        [[ -s /tmp/$AAL.log ]] || continue
+                        now=$(ls -l /tmp/$AAL.log /tmp/$AAL.log.old 2>/dev/null)
+                        [[ "$now" == "$last" ]] && continue
+                        cp -f /tmp/$AAL.log /mnt/ota/modkit/Logs/$AALC.log &&
+                                last="$now"
+                        [[ -f /tmp/$AAL.log.old ]] && cp -f /tmp/$AAL.log.old /mnt/ota/modkit/Logs/$AALC.log.old
+                done
+        ) >/dev/null 2>&1 &
+        print "persist: started $AAL log keeper pid $!" >> "$DAEMON_LOG" 2>/dev/null
+done
+
 # Daemon log keeper (daemon_log.txt). Without a writable stick the daemon
 # writes cluster_daemon.log to /tmp, which is gone after the next boot, and
 # some cars start the ModKit update as soon as the install stick goes in, so

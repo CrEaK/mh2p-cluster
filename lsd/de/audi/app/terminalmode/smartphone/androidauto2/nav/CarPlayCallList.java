@@ -23,6 +23,13 @@
  * - A missing file while CarPlay runs keeps the last list: carplay_phone.so deletes it on every
  *   iAP2 Identify, and the phone sends a list only when it changes. When CarPlay ends, the list is
  *   cleared and Audi's Bluetooth lists come back.
+ * - The file of the last connection is not shown again: it stays in /tmp until the ignition is off,
+ *   and wired CarPlay runs its iAP2 session outside dio_manager, so carplay_phone.so neither deletes
+ *   nor rewrites it then (A6 tel27: cable after wireless showed the wireless list, three calls by
+ *   cable never reached it). poll() notes the file's time and length when CarPlay ends and skips it
+ *   until carplay_phone.so writes it anew (a new connection through dio_manager, or a new list).
+ *   A gap under 3 s is no new connection (A6 tel1: CarPlay flickered off and on for 1 s), the
+ *   file stays shown.
  * - Dialing: the shadowed DialHandler asks dialViaCarPlay() first. While CarPlay runs, the number
  *   goes to Audi's own CarPlay path ITerminalModeUpdateService.callNumberViaTM, which sends
  *   requestUI("tel:" + number) to the iPhone, and the caller gets "dialed" (result 0), so Audi
@@ -68,6 +75,13 @@ public final class CarPlayCallList {
     // poll() state, feeder thread only
     private static boolean active;
     private static byte[] lastContent;
+    private static boolean wasCarplay;
+    /** Time and length of the file when CarPlay last ended; staleLength -1: none to skip. */
+    private static long staleModified;
+    private static long staleLength = -1L;
+    private static boolean notedStale;
+    private static long endedAt;
+    static final long FLICKER_MS = 3000L;
     private static boolean warnedNoManager;
 
     private CarPlayCallList() {
@@ -100,6 +114,15 @@ public final class CarPlayCallList {
     static void poll(boolean carplay) {
         try {
             if (!carplay) {
+                if (wasCarplay) {
+                    wasCarplay = false;
+                    File f = new File(listsFile);
+                    long len = f.length();
+                    staleLength = len > 0L ? len : -1L;
+                    staleModified = len > 0L ? f.lastModified() : 0L;
+                    notedStale = false;
+                    endedAt = System.currentTimeMillis();
+                }
                 lastContent = null;
                 if (active) {
                     active = false;
@@ -107,10 +130,27 @@ public final class CarPlayCallList {
                 }
                 return;
             }
+            if (!wasCarplay) {
+                wasCarplay = true;
+                long gap = System.currentTimeMillis() - endedAt;
+                if (staleLength >= 0L && gap >= 0L && gap < FLICKER_MS) {
+                    staleLength = -1L; // carplay flickered, same connection
+                }
+            }
             File f = new File(listsFile);
             long len = f.length();
             if (len <= 0L) {
                 return; // no file (yet, or deleted at a new Identify), or caught empty: keep what is shown
+            }
+            if (staleLength >= 0L) {
+                if (len == staleLength && f.lastModified() == staleModified) {
+                    if (!notedStale) {
+                        notedStale = true;
+                        note("call list: " + listsFile + " is from the last connection, not shown (wired: no lists)");
+                    }
+                    return;
+                }
+                staleLength = -1L;
             }
             if (len > MAX_FILE) {
                 note("call list: " + listsFile + " has " + len + " bytes, not read");

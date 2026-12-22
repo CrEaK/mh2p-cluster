@@ -48,7 +48,7 @@
  *                   is the arrow on the head-up display without the box in the
  *                   cockpit, "10" the box without the head-up display. One
  *                   byte is for both, as before. The head-up display's view is
- *                   the one with style variant 5 or 6 (setup_with_style keeps
+ *                   the one with style variant 5, 6 or 255 (setup_with_style keeps
  *                   the variant at + 176; MOSTHUDKDKHandler asks for 5, 6 or
  *                   255, the cockpit's handler for 1 to 4).
  *   no file         the phone stopped: if the scene was ours, back to the empty
@@ -166,10 +166,19 @@
 #define MAX_WAKE_LINES    20    /* per view */
 #define RESHOW_MS         2000
 #define MAX_RESHOWS       5     /* per guidance: a view whose style has no follow scene never gets visible */
+#define MAX_COLD_LINES    3     /* per guidance: tries without a render engine that are written to the log */
+#define MAX_COLD          150   /* per guidance: tries without a render engine (one per RESHOW_MS at most: 5 min) */
 #define MAX_VIEWS         4
 #define MAX_LOG_LINES     400
 #define AUDI_TAKES_MS     15000 /* a phone stop this soon after the navigation's own start: its guidance, let go */
 #define MAX_OWN_LINES     40    /* per view: the navigation's own starts and stops in the log */
+#define WATCH_MS          30000 /* navhook11: how long the head-up display's scene is watched after its restart */
+#define MAX_WATCH_LINES   8     /* per restart: lines of that watch (only when something changed) */
+#define PHONE_THEN_AUDI_MS 5000 /* navhook12: the navigation's own start this soon after the phone's stop counts too */
+#define FIRST_DATA_MS     5000  /* navhook15: phone stopped just before Audi's start: its first data this soon restarts the view */
+#define MAX_KICKS         2     /* navhook15: scene switches for a hidden frame under the navigation's scene, per switch */
+#define KICK_AFTER_MS     1000  /* navhook15: not sooner than this after the restart or the last such switch */
+#define SCENE_ACTION      3
 
 /*
  * The builds of navStartup this was read from. Link addresses (bit 0: Thumb); only their distances
@@ -215,10 +224,18 @@ struct view {
     void *self;
     int ours;                   /* the scene type we put up (SCENE_FOLLOW, SCENE_DESTINATION), 0 = none */
     int reshows;
+    int cold;                   /* tries before the navigation had a render engine (not counted in reshows) */
     int wakes;
     long shown_ms;
     long own_start_ms;          /* the navigation's own on_guidance_started, 0 = none since its last stop */
     int own_lines;
+    long watch_until_ms;        /* navhook11: after the head-up display's restart, its scene is logged until then */
+    int watch_lines;
+    int watch_last;             /* scene type, frame visible and frozen of the last such line, packed */
+    long phone_stop_ms;         /* navhook12: when our scene went because the phone stopped, 0 = not lately */
+    long first_until_ms;        /* navhook15: the next setRouteInfo until then restarts the view with its data, 0 = none */
+    int kicks;                  /* navhook15: scene switches for a hidden frame since the last switch */
+    long kick_ms;               /* navhook15: the last restart or such switch */
 };
 
 static fn_self  guide_start, guide_stop;
@@ -259,9 +276,18 @@ static void say(const char *fmt, ...)
     }
 }
 
+#ifdef KOMO_TEST
+static long test_now = -1;      /* the host test sets the clock */
+#endif
+
 static long now_ms(void)
 {
     struct timespec ts;
+#ifdef KOMO_TEST
+    if (test_now >= 0) {
+        return test_now;
+    }
+#endif
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (long)ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
@@ -271,10 +297,17 @@ static int scene_of(char c)
     return c == '1' ? SCENE_FOLLOW : c == '5' ? SCENE_DESTINATION : 0;
 }
 
+/*
+ * navhook11: 255 is the head-up display's too. MOSTHUDKDKHandler sets it for Audi's own setting "off", and
+ * HudTurnFeed (hudaus3) sets it when the cockpit menu switches the head-up display off. Read as the cockpit's view,
+ * that view took the first byte of the flag ("10": the box's follow scene) and showed the phone's arrow and street
+ * on the head-up display about four seconds after it was switched off (tester-02's S6 and FranzMaier's, P2873,
+ * dev24 and dev27, 2026-12-17: "view 1: follow scene on (style 255, ...)"). The cockpit's view has 1 to 4.
+ */
 static int is_hud(void *self)
 {
     int style = *(int *)((char *)self + OFF_STYLE);
-    return style == 5 || style == 6;
+    return style == 5 || style == 6 || style == 255;
 }
 
 /* What this view shall show: a scene type (1 follow, 5 destination), 0 hands off, -1 no file. */
@@ -330,17 +363,142 @@ static int frozen(void *self)
     return *((unsigned char *)engine + OFF_ENGINE_FROZEN) != 0;
 }
 
-/* After the original setRouteInfo: self is the KomoViewService itself. */
-static void after_route(void *self)
+/*
+ * No render engine yet: the engine's class is known (engine flag readable), and the service has none or one
+ * that is not of that class yet ("engine frozen -1" while the navigation starts).
+ */
+static int no_engine(void *self)
+{
+    return engine_vptr != 0 && frozen(self) == -1;
+}
+
+/*
+ * End and begin the head-up display's guidance again, as a route start does: Audi's navigation then builds its own
+ * scene there (navhook10), and the scene is watched for WATCH_MS (navhook11).
+ *
+ * navhook13: then the route data of the setRouteInfo under way is set once more, and a frozen engine is woken.
+ * FranzMaier's head-up display (P2873, dev30, 2026-12-18, in his garage, Audi "offroad") kept the navigation layout
+ * after the switch from Google Maps to Audi, but without Audi's arrow: 524 ms after this restart the view held scene
+ * 6, frame visible 0, engine frozen 1, and stayed so. Audi sends its data while standing only when it changes. When
+ * he stopped and started Audi's route by hand, the navigation's start was followed by its data within a second
+ * (frame visible 1, engine frozen 0) and the arrow came. A route start is guidance start plus data, so this is too.
+ */
+static void restart_hud(void *self, struct view *v, const char *when, void *elements)
+{
+    int scene_before = *(int *)((char *)self + OFF_SCENE_TYPE);
+    int ice;
+    guide_stop(self);
+    guide_start(self);
+    if (elements != NULL) {
+        set_route(self, elements);
+    }
+    ice = frozen(self);
+    if (ice == 1) {
+        guide_start(self);
+    }
+    say("view %d: the head-up display's view started again for the navigation's own guidance%s, its route data set again%s (style %d, scene %d before, %d after, frame visible %d, engine frozen %d)",
+        (int)(v - views), when, ice == 1 ? ", the engine woken" : "", *(int *)((char *)self + OFF_STYLE), scene_before,
+        *(int *)((char *)self + OFF_SCENE_TYPE),
+        *((unsigned char *)self + OFF_FRAME_VISIBLE) != 0, frozen(self));
+    v->watch_until_ms = now_ms() + WATCH_MS;
+    v->watch_lines = 0;
+    v->watch_last = -1;
+    v->kick_ms = now_ms();
+}
+
+/*
+ * navhook15: no more restarts after the first one. The restarts 3 and 6 s after the phone's stop (navhook12) and the one
+ * with the navigation's first data (navhook14) are gone. FranzMaier's drive (P2873, dev31, 2026-12-18, four switches
+ * from Google Maps to Audi, his video and hud-feed.log): the restart at the phone's stop brought Audi's picture every
+ * time (frame visible 1, scene 1 or 3, after 0.4 to 0.8 s); 0.4 to 3 s after each later restart the frame was hidden
+ * and the engine frozen, waking did not help, and the picture came back only with Audi's next scene (the next turn, a
+ * roundabout), 10 to 20 s later. In the video: Audi's turn animation for two seconds, then nothing until the
+ * roundabout.
+ *
+ * What is left of navhook12: when the phone stopped up to PHONE_THEN_AUDI_MS before Audi's own start there is no
+ * restart at the stop (the scene was not Audi's yet); then the view is restarted once, with the navigation's first data
+ * within FIRST_DATA_MS of its start.
+ */
+static int first_data(void *self, struct view *v, int want, void *elements)
+{
+    if (v->first_until_ms == 0) {
+        return 0;
+    }
+    if (now_ms() > v->first_until_ms || want > 0 || v->ours != 0 || v->own_start_ms == 0 || !is_hud(self)) {
+        v->first_until_ms = 0;
+        return 0;
+    }
+    v->first_until_ms = 0;
+    restart_hud(self, v, " with its first data (the phone had stopped just before its start)", elements);
+    return 1;
+}
+
+/*
+ * navhook15: a hidden frame under Audi's scene gets what brought it back on FranzMaier's drive (see above): a change
+ * of scene. The view goes to another scene and back to the one it held, both with the service's own manoeuvre (the
+ * navigation's current one; show_scene then skips the copy), as Audi's next turn would switch it. No restart: that is
+ * what hid it. At most MAX_KICKS times a switch, not sooner than KICK_AFTER_MS after the restart or the last one.
+ */
+static void kick_scene(void *self, struct view *v, int scene)
+{
+    int other = scene == SCENE_FOLLOW ? SCENE_ACTION : SCENE_FOLLOW;
+    show_scene(self, other, (char *)self + OFF_OWN_MANEUVER);
+    show_scene(self, scene, (char *)self + OFF_OWN_MANEUVER);
+    say("view %d: frame hidden under the navigation's scene %d: scene %d and back (%d of %d; now scene %d, frame visible %d, engine frozen %d)",
+        (int)(v - views), scene, other, v->kicks, MAX_KICKS, *(int *)((char *)self + OFF_SCENE_TYPE),
+        *((unsigned char *)self + OFF_FRAME_VISIBLE) != 0, frozen(self));
+}
+
+/* After the original setRouteInfo: self is the KomoViewService itself, elements what it was given. */
+static void after_route(void *self, void *elements)
 {
     struct view *v = view_of(self);
-    int want;
+    int want, loud;
     long now;
 
     if (v == NULL) {
         return;
     }
+    if (v->watch_until_ms != 0) {
+        now = now_ms();
+        if (now > v->watch_until_ms || v->watch_lines >= MAX_WATCH_LINES) {
+            v->watch_until_ms = 0;
+        } else {
+            int scene = *(int *)((char *)self + OFF_SCENE_TYPE);
+            int vis = *((unsigned char *)self + OFF_FRAME_VISIBLE) != 0;
+            int ice = frozen(self);
+            int packed = (scene & 0xff) << 8 | vis << 4 | (ice + 1);
+            if (packed != v->watch_last) {
+                v->watch_last = packed;
+                ++v->watch_lines;
+                say("view %d: after the restart, %ld ms: style %d, scene %d, frame visible %d, engine frozen %d%s",
+                    (int)(v - views), now - (v->watch_until_ms - WATCH_MS), *(int *)((char *)self + OFF_STYLE),
+                    scene, vis, ice, ice == 1 && scene != 0 && v->ours == 0 && v->own_start_ms != 0 ? ", woken" : "");
+            }
+            /*
+             * navhook13: Audi's scene with a sleeping engine while Audi guides draws nothing new (FranzMaier, dev30,
+             * see restart_hud): wake it, as every setRouteInfo under our own scene does.
+             *
+             * navhook15: waking alone did not bring the frame back (FranzMaier, dev31, 2026-12-18: "frame visible 0,
+             * engine frozen 1, woken", the display empty until Audi's next scene). A hidden frame under Audi's scene
+             * gets a change of scene (kick_scene).
+             */
+            if (!vis && scene != 0 && v->ours == 0 && v->own_start_ms != 0 && is_hud(self) && v->kicks < MAX_KICKS
+                && now - v->kick_ms >= KICK_AFTER_MS && wanted(self) <= 0) {
+                ++v->kicks;
+                v->kick_ms = now;
+                kick_scene(self, v, scene);
+                return;
+            }
+            if (ice == 1 && scene != 0 && v->ours == 0 && v->own_start_ms != 0) {
+                guide_start(self);
+            }
+        }
+    }
     want = wanted(self);
+    if (first_data(self, v, want, elements)) {
+        return;
+    }
     if (want > 0) {
         int visible = *((unsigned char *)self + OFF_FRAME_VISIBLE) != 0;
         int ice = frozen(self);
@@ -361,18 +519,35 @@ static void after_route(void *self)
             return;
         }
         if (v->ours == want) {
-            if (v->reshows >= MAX_RESHOWS) {
-                return;         /* asked often enough, this view does not draw it */
+            /*
+             * navhook9: a try without a render engine does not count. After the unit starts, the phone can guide
+             * a minute before the navigation has its engine (A6, 2026-12-10: "engine frozen -1" from 30 to 36 s,
+             * the box at 105 s); the five tries were used up by then and the box waited for the phone's next
+             * turn. Such tries come at most every RESHOW_MS, as the others.
+             */
+            if (no_engine(self) && v->cold < MAX_COLD) {
+                ++v->cold;
+            } else {
+                if (v->reshows >= MAX_RESHOWS) {
+                    return;     /* asked often enough, this view does not draw it */
+                }
+                ++v->reshows;
             }
-            ++v->reshows;
         } else {
             v->reshows = 0;     /* the first time, or the other one of our two scenes was up */
+            v->cold = no_engine(self) ? 1 : 0;
         }
-        say("view %d: %s scene on (style %d, was ours %d, frame visible %d, engine frozen %d, try %d)",
-            (int)(v - views), scene_name(want), *(int *)((char *)self + OFF_STYLE), v->ours, visible, ice, v->reshows);
+        loud = !no_engine(self) || v->cold <= MAX_COLD_LINES;
+        if (loud) {
+            say("view %d: %s scene on (style %d, was ours %d, frame visible %d, engine frozen %d, try %d%s)",
+                (int)(v - views), scene_name(want), *(int *)((char *)self + OFF_STYLE), v->ours, visible, ice,
+                v->reshows, no_engine(self) ? ", no engine yet" : "");
+        } else if (v->cold == MAX_COLD_LINES + 1) {
+            say("view %d: still no engine, trying on without a line each time", (int)(v - views));
+        }
         /* no unfreeze before it: switch_scene does that itself once the scene is set (see the top of the file) */
         show_scene(self, want, (char *)self + OFF_OWN_MANEUVER);
-        if (*(int *)((char *)self + OFF_SCENE_TYPE) != want) {
+        if (loud && *(int *)((char *)self + OFF_SCENE_TYPE) != want) {
             /* a style without that scene (the head-up display's style 6 has no follow scene), or the service was not ready */
             say("view %d: the service is at scene type %d after that, not at the %s scene", (int)(v - views),
                 *(int *)((char *)self + OFF_SCENE_TYPE), scene_name(want));
@@ -380,10 +555,30 @@ static void after_route(void *self)
         v->ours = want;
         v->shown_ms = now;
     } else if (want == 0) {
-        if (v->ours) {
+        if (v->ours && v->own_start_ms != 0) {
             v->ours = 0;
-            say("view %d: hands off (Audi's navigation guides, or this view is not asked for), the scenes are its own again",
-                (int)(v - views));
+            say("view %d: hands off (Audi's navigation guides), the scenes are its own again", (int)(v - views));
+        } else if (v->ours) {
+            /*
+             * Not asked for any more while Audi's navigation does not guide: the cockpit menu switched this
+             * view off (head-up display or box). Handing off alone left our follow scene standing, and with no
+             * guidance of its own the navigation never drew over it: tester-02's head-up display kept the last
+             * arrow and street for kilometres (S6, P2873, 2026-12-14, dev12). Back to the empty scene, as when
+             * the phone stops.
+             */
+            /*
+             * hudaus2: wake a sleeping engine first, as every setRouteInfo under our scene does. tester-02's
+             * head-up display (S6, P2873, 2026-12-15, dev13) went back to the empty scene by this log line, but
+             * kept the last arrow, "40 m" and street until the next turn; that evening the same step cleared it.
+             */
+            int ice = frozen(self);
+            v->ours = 0;
+            say("view %d: not asked for any more and Audi's navigation does not guide: back to the empty scene"
+                " (engine frozen %d%s)", (int)(v - views), ice, ice == 1 ? ", woken first" : "");
+            if (ice == 1) {
+                guide_start(self);
+            }
+            guide_stop(self);
         }
     } else if (v->ours) {
         v->ours = 0;
@@ -392,9 +587,29 @@ static void after_route(void *self)
             /* Audi's navigation started its own guidance just now: that is what made the phone stop */
             say("view %d: phone stopped %ld ms after the navigation started its own guidance: hands off, its scene stays",
                 (int)(v - views), now - v->own_start_ms);
+            if (is_hud(self)) {
+                /*
+                 * navhook10: the head-up display's view did not draw Audi's guidance over the follow scene that
+                 * stood there (FranzMaier's S6 with a head-up display, P2873, dev12, 2026-12-15: Google Maps
+                 * guiding, Audi's navigation started, the box went over to Audi, the head-up display stayed
+                 * empty until the unit restarted; its engine had been frozen since our scene came up). The box's
+                 * view did. So this view's guidance is ended and begun again, as a route start does: Audi's
+                 * navigation builds its own scene there. Ending it alone (navhook7) left the display out of
+                 * guidance until the next route.
+                 */
+                /*
+                 * navhook11: FranzMaier's head-up display stayed empty after this (P2873, dev27, 2026-12-17,
+                 * in his garage, Audi's guidance "offroad"), until he stopped and started Audi's route himself.
+                 * Which scene the view holds afterwards, and whether the navigation switches it, is logged.
+                 */
+                restart_hud(self, v, "", elements);
+                v->first_until_ms = 0;
+                v->kicks = 0;
+            }
         } else {
             say("view %d: phone stopped, back to the empty scene", (int)(v - views));
             guide_stop(self);
+            v->phone_stop_ms = now;
         }
     }
 }
@@ -413,6 +628,14 @@ static void hook_guide_start(void *self)
         ++v->own_lines;
         say("view %d: the navigation starts guidance itself (our scene %d)", (int)(v - views), v->ours);
     }
+    if (v->phone_stop_ms != 0 && v->own_start_ms - v->phone_stop_ms < PHONE_THEN_AUDI_MS && v->ours == 0
+        && is_hud(self)) {
+        v->first_until_ms = v->own_start_ms + FIRST_DATA_MS;
+        v->kicks = 0;
+        say("view %d: the phone stopped %ld ms before the navigation started its own guidance: the view is started again with its first data",
+            (int)(v - views), v->own_start_ms - v->phone_stop_ms);
+    }
+    v->phone_stop_ms = 0;
 }
 
 static void hook_guide_stop(void *self)
@@ -433,7 +656,7 @@ static void hook_guide_stop(void *self)
 static void hook_route(void *self, void *elements)
 {
     set_route(self, elements);
-    after_route(self);
+    after_route(self, elements);
 }
 
 /* The DSIKOMOView base sits THUNK_ADJUST bytes into the object; the stock thunk is "sub r0, #4; b setRouteInfo". */
@@ -441,7 +664,7 @@ static void hook_route_thunk(void *base, void *elements)
 {
     void *self = (char *)base - THUNK_ADJUST;
     set_route(self, elements);
-    after_route(self);
+    after_route(self, elements);
 }
 
 static const void *code_of(uintptr_t fn)
@@ -532,7 +755,7 @@ int komo_hook_arm(void)
         uintptr_t ev = (uintptr_t)dlsym(RTLD_DEFAULT, ENGINE_SYMBOL);
         engine_vptr = ev != 0 && ev - (uintptr_t)vt == known->engine - known->vtable ? ev + 2 * sizeof(uintptr_t) : 0;
     }
-    say("hooked setRouteInfo of KomoViewService (%s, vtable %p, pid %d, navhook8, engine flag %s)", known->name,
+    say("hooked setRouteInfo of KomoViewService (%s, vtable %p, pid %d, navhook15 hudaus2, engine flag %s)", known->name,
         (void *)vt, (int)getpid(), engine_vptr != 0 ? "readable" : "not readable: woken on every call");
     return 1;
 }

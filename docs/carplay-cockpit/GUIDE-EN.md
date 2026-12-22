@@ -62,16 +62,8 @@ installed and only replaces what changed. Your own `settings.txt` stays as it is
   appears is up to the app.
 - The CarPlay map stays in the cockpit while the MMI shows something else, for example the
   radio, the reverse camera or the Audi navigation.
-- **Switching in the cockpit:** the cockpit menu *Navigation* has a **Smartphone Map** row
-  with a checkbox below "Map" (called "Carplay Map" in earlier versions). It only appears
-  while CarPlay or Android Auto shows its map in the cockpit. Checked: the phone's map.
-  Unchecked: Audi map. The setting is kept across restarts.
-- **Turn Box on Map** (new in beta 6, P2711 and P2873): the row below *Smartphone Map*.
-  Checked: Audi's box with the next turn stays over the phone's map, and CarPlay leaves out its
-  own turn card and arrival line. Unchecked: the iPhone draws them and the box makes way, as
-  before. It switches on the running connection and is kept; once used, it wins over
-  `turn_box_on_map` in `settings.txt`. Right after connecting, CarPlay's turn card can show for
-  about a second. With Android Auto only the box changes. Tried with Apple Maps and Google Maps.
+- **Switching in the cockpit:** the cockpit menu *Navigation* has a row **Smartphone Cockpit**
+  with the mod's switches, see the next section.
 - The Audi map's zoom display at the bottom (magnifier, "400 m"), the traffic logo at the
   bottom left ("TMC") and the satellite map logo ("Google") are hidden while the CarPlay map
   is shown. Altitude, street and compass stay.
@@ -79,6 +71,59 @@ installed and only replaces what changed. Your own `settings.txt` stays as it is
   arrow in the centre, turn card at the top, arrival line at the bottom, clear of the dials
   in both views. The roller does not zoom it; Google Maps zooms by itself there. Android Auto
   has had less testing than CarPlay; reports are welcome.
+- **Android Auto follows the cockpit view** (new in beta 7): the large map, the view with the
+  large gauges and the small window of the Performance layout each get their own layout. On
+  one OPPO phone that froze Android Auto on both screens after a few view changes. If that
+  happens to you, put `aa_view_insets=0` into `settings.txt`: the map then keeps one layout for
+  both views, as in beta 6.
+
+## The Smartphone Cockpit menu (new in beta 7)
+
+The cockpit menu *Navigation* has a row **Smartphone Cockpit**, the second one, below "Map". It
+is always there, also without a phone, and opens a list with everything the mod can switch
+while driving. In beta 6 these were two checkbox rows in the navigation menu itself
+(*Smartphone Map* and *Turn Box on Map*). The rows are in German where the MMI is German and in
+English otherwise. A part that is not installed has no row.
+
+| Row | What it does |
+|---|---|
+| **Smartphone Map** | Checked: the phone's map in the cockpit. Unchecked: the Audi map. |
+| **Route Info on Map** | Who shows the next turn, one of the four choices below. |
+| **Destination Flag** | Audi's picture with the flag near the destination; takes effect at the next arrival. |
+| **Turn Animation** | The junction with the arrow shortly before a turn. |
+| **Auto Park Camera** | The camera opens by itself when the parking sensors come on while driving slowly (CarPlay). Off unless you switch it on. |
+
+The four choices of **Route Info on Map**:
+
+| Choice | On the phone's map | In the other cockpit tabs |
+|---|---|---|
+| **Phone Only** (the default) | the phone's own turn card | Audi's box |
+| **Phone and Audi** | Audi's box, and CarPlay's turn card at the top centre | Audi's box |
+| **Audi Only** | Audi's box; CarPlay leaves its turn card and arrival line out | Audi's box |
+| **Audi Hint Off Everywhere** | the phone's own turn card | nothing |
+
+- Every row switches on the running connection and is kept across restarts and updates. Once a
+  row was used, it counts instead of the line in `settings.txt` until you switch it back in
+  the cockpit.
+- The menu switches what is installed off and on again. To take a part out of the car, use
+  `settings.txt` (see below).
+- Right after connecting, CarPlay's turn card can show for about a second.
+- With Android Auto *Audi Only* takes Google's turn card off the cockpit map as well
+  (`aa_arrival`, on by default). That is decided when the phone connects: a change while driving
+  switches the turn card at the next connection. With `aa_arrival=0` in `settings.txt` it stays,
+  and *Audi Only* and *Phone and Audi* look the same there.
+- With Android Auto *Audi Only* leaves Google's arrival line at the bottom of the map, which gets
+  the view's area. `aa_arrival_line=0` in `settings.txt` pushes the line below the cockpit; with a
+  route the car then sits at the very bottom.
+- In the view with the large gauges a row shows about 19 characters. "Smartphone Cockpit" is
+  cut off there, the rows below it fit.
+- `cockpit_menu=0` in `settings.txt` takes the submenu away; the two checkbox rows of beta 6
+  are back then.
+- On units of the regions Japan, China, Korea and Taiwan the submenu sits in place of Audi's
+  auto zoom submenu, which those units do not show; Audi's own menu of warnings stays. Tried in
+  an A6 C8 with the Asian software P2873.
+- Tried with CarPlay in an A6 C8 on P2711 and an S6 C8 on P2873, with Android Auto in a car
+  on P2873.
 
 ## Calls in the cockpit (new in beta 6)
 
@@ -101,9 +146,8 @@ in Apple CarPlay mode", the cockpit's phone tab works with CarPlay much as with 
 
 What it cannot do:
 
-- By cable, recent calls and favourites come only while Bluetooth is on on the iPhone; with
-  Bluetooth switched off they stay empty (calls, signal and the phone symbol still work). Mute by
-  cable has not been tried yet.
+- By cable the cockpit shows no recent calls and no favourites (calls, signal and the phone
+  symbol work). Mute by cable has not been tried yet.
 - No contact pictures. No holding or swapping calls (CarPlay offers neither in the cockpit). A
   second incoming call during a call is not shown in the cockpit.
 - iOS hands a car at most 12 recent calls and leaves out calls of other apps (WhatsApp, for
@@ -129,7 +173,8 @@ For software `P2711` and `P2873`, and on there without any setting:
 - **The box:** the phone's next turn in Audi's own box next to the right dial, with arrow,
   distance, street and arrival time. With CarPlay and with Android Auto. It shows in the
   cockpit tabs without a map. While the cockpit shows the phone's map the box makes way,
-  because the iPhone draws its own turn card there.
+  because the iPhone draws its own turn card there. *Route Info on Map* in the cockpit menu
+  changes that while driving.
 - **Head-up display:** arrow and distance.
 - **Flag:** Audi's picture with the flag for the last 200 m before the destination.
 
@@ -138,7 +183,7 @@ To change that:
 | Line in `settings.txt` | What it does |
 |---|---|
 | `turn_box=0` | No box. |
-| `turn_box_on_map=1` | The box in every cockpit tab, also over the phone's map (the menu row *Turn Box on Map* does the same while driving). |
+| `turn_box_on_map=1` | The box in every cockpit tab, also over the phone's map (the choice *Audi Only* under *Route Info on Map* does the same while driving). |
 | `hud_navigation=0` | Nothing on the head-up display. |
 | `destination_flag=0` | No flag, the arrow stays until the end. |
 
@@ -147,9 +192,13 @@ To change that:
   the card again; that takes the hook out, and the CarPlay map stays.
 - Tested so far: the box and the flag in an A6 C8 on P2711, the head-up display arrow in a
   Q8 on P2711, and box, arrow and flag in an S6 C8 on P2873.
+- **Asian software** (new in beta 7): on `MH2p_AS_AUG35_P2873` and `MH2p_AS_AUG35_P2711` the box
+  and the turn animation work with wireless CarPlay, tried in three A6 C8. The head-up display
+  arrow does not come there yet.
+- If you start a route in Audi's navigation while CarPlay guides, Audi's box and the head-up
+  display show Audi's guidance (the head-up display new in beta 7, tried in a car on P2873).
 - The flag shows once the destination is the next thing on the route. When the last turn is
   close to the destination, it is there for a few seconds only.
-- Android Auto gives no arrival time, so the box shows arrow and distance only there.
 - With CarPlay the box, the head-up display arrow and the turn animation need wireless
   CarPlay. By cable the cockpit map and the calls work, but CarPlay hands the mod no turns.
 - While the next turn is 20 km or more away, the distance shows in whole kilometres (new in
@@ -191,18 +240,26 @@ tones are not touched.
 | Line in `settings.txt` | What it does |
 |---|---|
 | `carplay_park_sensors=0` | Audi's behaviour: CarPlay makes way for the sensor picture, the main menu after the camera. |
-| `park_auto_camera=1` | When the sensors come on by themselves while driving slowly, the camera opens by itself (Audi's own camera button is pressed once; the parking control unit decides). Switching back to the sensors stays until the parking display is off. |
+| `park_auto_camera=1` | When the sensors come on by themselves while driving slowly, the camera opens by itself (Audi's own camera button is pressed once; the parking control unit decides). Switching back to the sensors stays until the parking display is off. Since beta 7 also the rear view in reverse gear, see below. |
+| `park_reverse_view=1` | The rear view in reverse gear on its own, without the automatic camera. |
 
-Tested in an A6 C8 on P2711.
+**Rear view in reverse gear** (new in beta 7): with the automatic camera on (`park_auto_camera=1`
+or *Auto Park Camera* in the cockpit menu), engaging reverse gear while the camera shows the
+front view presses Audi's own rear view button once. Switching back to the front view in reverse
+gear stays. Warning tones and the sensor popup are as before.
+
+Tested in an A6 C8 on P2711. The rear view together with *Auto Park Camera* has only been
+checked on the computer so far.
 
 ### The CarPlay picture
 
 - **Free the map:** with `turn_box_on_map=1` the box and the iPhone's own turn card and arrival
   line say the same thing twice. `map_turn_card=0` and `map_arrival_line=0` leave the map
-  alone.
+  alone, until you choose the turn hints in the cockpit menu: from then on the menu decides.
 - **Fit the picture:** if the cockpit of your model hides part of the iPhone's cards, set
   `map_area_large` and `map_area_small` (left, top, width, height) as described in the file.
-- **Picture ends too early** (Audi Q3 with the Virtual Cockpit Plus): `cockpit_size=1920x722`.
+- **Picture ends too early:** `cockpit_size=1920x722`. On an Audi Q3 the installer sets this by
+  itself, no line needed.
 
 ## Feedback
 
@@ -224,7 +281,10 @@ though CarPlay is running: please let me know how long it took.
 ## Remove
 
 - **Turn off only the CarPlay map:** `carplay_map=0` in `settings.txt`, then insert the card
-  again, as for the install.
+  again, as for the install. CarPlay's turn hints in the box and on the head-up display and the
+  recent calls go with the map. If the card has neither the line `carplay_map=1` nor the file
+  `enable_carplay_altscreen.txt`, the installer takes the CarPlay map out as well and says so at
+  the end of its log (`NOTE:`).
 - **Turn off only the box, the head-up display or the flag:** `turn_box=0`, `hud_navigation=0`
   or `destination_flag=0` in `settings.txt`, then insert the card again.
 - **Turn off only the calls in the cockpit:** `carplay_phone=0` in `settings.txt`, then insert

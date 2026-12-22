@@ -43,6 +43,7 @@ reset_tree; make_sd; export FAKE_RELEASE="MH2p_ER_AUG35_P2873"; mksh "$MOD_PATH/
 rm -f /mnt/app/eso/bin/apps/gal.real
 out=$(mksh "$MOD_PATH/uninstall.sh" 2>&1); rc=$?
 [[ "$(cat /mnt/app/eso/bin/apps/gal)" == "GALBIN" && ! -f /mnt/app/eso/bin/apps/gal.real && ! -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_vTEST.jar && ! -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_Navigation.jar ]] && echo "fallback restore                   rc=$rc PASS" || echo "fallback restore                   rc=$rc FAIL"
+[[ $rc == 0 && "$(echo "$out" | tail -1)" == "Done." && -x /mnt/app/eso/bin/apps/gal && ! -e /mnt/app/eso/bin/apps/gal.new ]] && echo "fallback restore ends clean        rc=$rc PASS" || echo "fallback restore ends clean        rc=$rc FAIL"
 echo "$out" | grep -E "restore original|ERROR|skip restore" | sed 's/^/    | /'
 
 echo "=== uninstall with wrapper but no backups anywhere -> ERROR, wrapper left untouched ==="
@@ -51,6 +52,8 @@ rm -f /mnt/app/eso/bin/apps/gal.real "$MOD_PATH/Backup/gal.real"
 out=$(mksh "$MOD_PATH/uninstall.sh" 2>&1); rc=$?
 head -1 /mnt/app/eso/bin/apps/gal | grep -q '#!/bin/ksh' && echo "$out" | grep -q "cannot restore gal" && echo "no-backup error path               PASS" || echo "no-backup error path               FAIL"
 echo "$out" | grep -E "ERROR" | sed 's/^/    | /'
+# the failure is named again at the end of the log, and the run does not end with a bare "Done." (issue 15)
+[[ $rc == 5 && "$(echo "$out" | tail -1)" == "Done, with errors." && "$(cat /mnt/app/eso/bin/apps/dio_manager)" == "DIOBIN" ]] && echo "$out" | grep -q "ERROR: uninstall incomplete, not restored: gal " && ! echo "$out" | grep -q '^Done\.$' && echo "no-backup error named at the end     rc=$rc PASS" || echo "no-backup error named at the end     rc=$rc FAIL"
 
 echo "=== rollback.sh (no MOD_PATH in env) ==="
 reset_tree; make_sd; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1

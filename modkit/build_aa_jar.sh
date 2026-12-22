@@ -33,6 +33,8 @@ SOURCES=(
     "$REPO/lsd/$PKG/nav/CarPlayScreenBridge.java"
     "$REPO/lsd/$PKG/nav/CarPlayMapSetting.java"
     "$REPO/lsd/$PKG/nav/TurnBoxSetting.java"
+    "$REPO/lsd/$PKG/nav/ModSettings.java"
+    "$REPO/lsd/$PKG/nav/ModTexts.java"
     "$REPO/lsd/$PKG/nav/CarPlayMapSwitch.java"
     "$REPO/lsd/$PKG/nav/HudTurnFeed.java"
     "$REPO/lsd/$PKG/nav/TurnAnimation.java"
@@ -41,6 +43,7 @@ SOURCES=(
     "$REPO/lsd/$PKG/nav/ParkWatch.java"
     "$REPO/lsd/$PKG/nav/ParkScreenPolicy.java"
     "$REPO/lsd/$PKG/nav/ParkAutoCameraPolicy.java"
+    "$REPO/lsd/$PKG/nav/ParkReverseViewPolicy.java"
     "$REPO/lsd/de/audi/app/terminalmode/interapp/HighPriorityResourceTracker\$6.java"
     "$REPO/lsd/$PKG/nav/CarPlayPhoneProbe.java"
     "$REPO/lsd/$PKG/nav/CarPlayPhoneGate.java"
@@ -78,6 +81,7 @@ SOURCES=(
     "$REPO/lsd/de/audi/app/phone/common/bap/global/BapCommandRingtoneMute.java"
     "$REPO/lsd/de/audi/app/phone/revo/favorite/presentation/FavoriteListHandler.java"
     "$REPO/lsd/de/audi/app/phone/revo/favorite/presentation/FavoritesAvailableChoiceHandler.java"
+    "$REPO/lsd/$PKG/nav/EvDataFeed.java"
     "$REPO/lsd/de/audi/tghu/combinavi/hmi/Activator.java"
     "$REPO/lsd/de/audi/tghu/combinavi/hmi/CarPlayMapMenu.java"
     "$REPO/lsd/de/eso/hmiservice/display/DisplayManagerMIB2High.java"
@@ -117,12 +121,13 @@ python3 -I "$HERE/check_shadow_links.py" "$STOCK" "$WORK/out"
 # The parking rule ships in a jar of its own, which the installer adds only
 # with carplay_park_sensors=1 (Audi P2711/P2873): without it Audi's
 # HighPriorityResourceTracker$6 stays untouched. ParkWatch (log) stays in
-# the main jar; the automatic camera (ParkAutoCameraPolicy) goes with the
+# the main jar; the automatic camera (ParkAutoCameraPolicy) and the rear view
+# in reverse gear (ParkReverseViewPolicy) go with the
 # rule, so the small jar can be swapped on its own.
 PARK_JAR="$HERE/Mods/ClusterIntegration/Update/audi/ClusterIntegration_ParkSensors.jar"
 mkdir -p "$WORK/park"
 ( cd "$WORK/out" && find de/audi/app/terminalmode/interapp "$PKG/nav" \
-      \( -path 'de/audi/app/terminalmode/interapp/*' -o -name 'ParkScreenPolicy*.class' -o -name 'ParkAutoCameraPolicy*.class' \) -name '*.class' -print ) |
+      \( -path 'de/audi/app/terminalmode/interapp/*' -o -name 'ParkScreenPolicy*.class' -o -name 'ParkAutoCameraPolicy*.class' -o -name 'ParkReverseViewPolicy*.class' \) -name '*.class' -print ) |
 while IFS= read -r cls; do
     mkdir -p "$WORK/park/$(dirname "$cls")"
     mv "$WORK/out/$cls" "$WORK/park/$cls"

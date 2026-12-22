@@ -22,7 +22,9 @@ import java.io.File;
  * decides whether the camera comes.
  *
  * It only presses while the switch file exists (park_auto_camera=1, set by
- * the installer); it is checked at every automatic activation.
+ * the installer) or the cockpit menu's row "Auto Park Camera" is on
+ * (ModSettings; the row wins once it was used); checked at every automatic
+ * activation.
  */
 public final class ParkAutoCameraPolicy {
 
@@ -54,13 +56,28 @@ public final class ParkAutoCameraPolicy {
     public ParkAutoCameraPolicy(Press press) {
         this(press, new Switch() {
             public boolean on() {
-                try {
-                    return new File(System.getProperty("park.autocam.switch", SWITCH_FILE)).exists();
-                } catch (Throwable t) {
-                    return false;
-                }
+                return switchedOn();
             }
         }, DELAY_MS);
+    }
+
+    /**
+     * Whether the driver switched the automatic camera on: what the cockpit
+     * menu's row stored (ModSettings, in the navigation jar), else the switch
+     * file. ParkReverseViewPolicy follows it too.
+     */
+    public static boolean switchedOn() {
+        boolean file;
+        try {
+            file = new File(System.getProperty("park.autocam.switch", SWITCH_FILE)).exists();
+        } catch (Throwable t) {
+            return false;
+        }
+        try {
+            return ModSettings.on(ModSettings.AUTO_CAMERA, file);
+        } catch (Throwable t) {
+            return file;
+        }
     }
 
     ParkAutoCameraPolicy(Press press, Switch sw, long delayMs) {

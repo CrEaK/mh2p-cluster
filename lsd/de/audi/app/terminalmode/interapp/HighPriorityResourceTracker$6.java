@@ -1,5 +1,6 @@
 package de.audi.app.terminalmode.interapp;
 
+import de.audi.app.car.api.services.ICarGeneralVehicleStatesService;
 import de.audi.app.car.api.services.ICarParkingSystemService;
 import de.audi.app.car.api.sys.resources.parkingsystem.IParkingSystemStateResource;
 import de.audi.app.car.api.typedef.parkingsystem.IParkingSystemTypeCollection;
@@ -7,12 +8,15 @@ import de.audi.app.terminalmode.IContext;
 import de.audi.app.terminalmode.device.TMDevice;
 import de.audi.app.terminalmode.osgi.IServiceManager;
 import de.audi.app.terminalmode.smartphone.androidauto2.nav.ParkAutoCameraPolicy;
+import de.audi.app.terminalmode.smartphone.androidauto2.nav.ParkReverseViewPolicy;
 import de.audi.app.terminalmode.smartphone.androidauto2.nav.ParkScreenPolicy;
 import de.audi.atip.hmi.modelaccess.ChoiceModelApp;
 import de.audi.app.terminalmode.smartphone.androidauto2.nav.ParkWatch;
 import de.audi.atip.utils.generics.Consumer;
 import de.audi.atip.utils.reactive.observables.Subscription;
+import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceReference;
+import org.osgi.util.tracker.ServiceTracker;
 import org.osgi.util.tracker.ServiceTrackerCustomizer;
 
 import java.lang.reflect.Field;
@@ -45,6 +49,11 @@ import java.lang.reflect.Method;
  * once, with the request Audi's CameraOnOffHandler builds after a display
  * that was off.
  *
+ * And ParkReverseViewPolicy: it logs the camera view and the reverse gear
+ * (from ICarGeneralVehicleStatesService, found by name), and with the
+ * park_reverse_view switch presses Audi's rear view button once when the
+ * camera still shows the front view in reverse gear.
+ *
  * It ships in its own jar (ClusterIntegration_ParkSensors.jar), which the
  * installer adds only with carplay_park_sensors=1 on Audi P2711/P2873;
  * without the jar Audi's class runs unchanged.
@@ -65,6 +74,14 @@ class HighPriorityResourceTracker$6 implements ServiceTrackerCustomizer {
     private volatile ICarParkingSystemService parkingService;
     /* the last pdcMode that was not the automatic activation (DEFAULT, FLANKGUARD) */
     private volatile IParkingSystemTypeCollection.PdcModes basePdcMode;
+    private ParkReverseViewPolicy reverseView;
+    private volatile IParkingSystemTypeCollection.DisplayStatus lastStatus;
+    private String lastViewLine;
+    private String lastReverse;
+    private ServiceTracker vehicleTracker;
+    private Subscription reverseSubscription;
+
+    private static final String VEHICLE_STATES_SERVICE = "de.audi.app.car.api.services.ICarGeneralVehicleStatesService";
 
     private static final int SWITCH_TO_MAIN_WIZARD_CHOICE = 3200014;
     private static final int SMARTPHONE_SCREEN_BLOCKED_CHOICE = 3200013;
@@ -117,12 +134,27 @@ class HighPriorityResourceTracker$6 implements ServiceTrackerCustomizer {
                 autoCamera = null;
                 note("automatic camera not set up: " + t);
             }
+            try {
+                reverseView = new ParkReverseViewPolicy(new ParkReverseViewPolicy.Press() {
+                    public void press() {
+                        pressRearView();
+                    }
+
+                    public void note(String msg) {
+                        log(msg);
+                    }
+                });
+            } catch (Throwable t) {
+                reverseView = null;
+                note("rear view rule not set up: " + t);
+            }
             subscription = state.displayStatus().subscribe(new Consumer() {
                 public void accept(Object status) {
                     onDisplayStatus(status);
                 }
             });
             note("rule on: CarPlay stays beside the sensor popup (ClusterIntegration_ParkSensors.jar)");
+            openVehicleTracker(sm);
         } catch (Throwable t) {
             note("rule not set up (" + t + "), Audi's rule instead");
             policy = null;
@@ -136,6 +168,7 @@ class HighPriorityResourceTracker$6 implements ServiceTrackerCustomizer {
 
     public void removedService(ServiceReference reference, Object service) {
         cancel();
+        closeVehicleTracker();
         setField("carParkingSystemService", null);
         IServiceManager sm = (IServiceManager) field("serviceManager");
         if (sm != null) {
@@ -158,6 +191,144 @@ class HighPriorityResourceTracker$6 implements ServiceTrackerCustomizer {
         boolean carPlay = carPlayActive();
         p.onStatus(d.pdcActive, d.vpsActive, d.plaActive, d.araActive, carPlay, false);
         autoCameraStatus(d);
+        reverseViewStatus(d);
+    }
+
+    // ---- the rear view in reverse gear --------------------------------------------
+
+    private void reverseViewStatus(IParkingSystemTypeCollection.DisplayStatus d) {
+        lastStatus = d;
+        try {
+            String line = "view vps=" + d.vpsActive + " vpsMode=" + d.vpsMode + " vpsScreen=" + d.vpsScreen
+                    + " vpsView=" + d.vpsView + " bowl=" + d.vpsBowl;
+            boolean changed;
+            synchronized (this) {
+                changed = !line.equals(lastViewLine);
+                lastViewLine = line;
+            }
+            if (changed) {
+                log(line);
+            }
+            ParkReverseViewPolicy r = reverseView;
+            if (r != null) {
+                r.onView(d.vpsActive, String.valueOf(d.vpsMode), String.valueOf(d.vpsView));
+            }
+        } catch (Throwable t) {
+            note("rear view rule: " + t);
+        }
+    }
+
+    private void onReverseGear(Object engaged) {
+        boolean on = Boolean.TRUE.equals(engaged);
+        String v = String.valueOf(engaged);
+        boolean changed;
+        synchronized (this) {
+            changed = !v.equals(lastReverse);
+            lastReverse = v;
+        }
+        if (changed) {
+            log("reverse gear=" + v);
+        }
+        ParkReverseViewPolicy r = reverseView;
+        if (r != null && engaged instanceof Boolean) {
+            r.onReverse(on);
+        }
+    }
+
+    /**
+     * Audi's rear view button in the camera view
+     * (ParkingSystemDisplayComponentRevo$VpsPresetSetConsumer, items 3 and 4):
+     * the current status with vpsView REARVIEW and bowl 0, the mode kept.
+     */
+    private void pressRearView() {
+        IParkingSystemStateResource state = stateResource;
+        IParkingSystemTypeCollection.DisplayStatus d = lastStatus;
+        if (state == null || d == null || !d.vpsActive) {
+            log("reverse: not pressed (no parking service or no camera)");
+            return;
+        }
+        IParkingSystemTypeCollection.DisplayStatus request = new IParkingSystemTypeCollection.DisplayStatus(
+                d.pdcActive, d.pdcMode, d.vpsActive, d.vpsMode, d.vpsScreen,
+                IParkingSystemTypeCollection.VpsViews.REARVIEW, 0,
+                d.plaActive, d.plaMode, d.araActive, d.araMode);
+        log("reverse: request vpsMode=" + d.vpsMode + " vpsScreen=" + d.vpsScreen + " vpsView=REARVIEW");
+        state.displayCtrl().accept(request);
+    }
+
+    /* ICarGeneralVehicleStatesService by name, as ParkWatch finds the parking service */
+    private void openVehicleTracker(IServiceManager sm) {
+        try {
+            final BundleContext ctx = sm.getBundleContext();
+            if (ctx == null) {
+                note("reverse gear not watched (no bundle context)");
+                return;
+            }
+            closeVehicleTracker();
+            vehicleTracker = new ServiceTracker(ctx, VEHICLE_STATES_SERVICE, new ServiceTrackerCustomizer() {
+                public Object addingService(ServiceReference ref) {
+                    Object s = ctx.getService(ref);
+                    if (s instanceof ICarGeneralVehicleStatesService) {
+                        subscribeReverse((ICarGeneralVehicleStatesService) s);
+                    } else {
+                        note("vehicle states service has an unexpected class: "
+                                + (s == null ? "null" : s.getClass().getName()));
+                    }
+                    return s;
+                }
+
+                public void modifiedService(ServiceReference ref, Object s) {
+                }
+
+                public void removedService(ServiceReference ref, Object s) {
+                    cancelReverse();
+                    try {
+                        ctx.ungetService(ref);
+                    } catch (Throwable t) {
+                        // nothing to do
+                    }
+                }
+            });
+            vehicleTracker.open();
+        } catch (Throwable t) {
+            note("reverse gear not watched: " + t);
+        }
+    }
+
+    private void subscribeReverse(ICarGeneralVehicleStatesService s) {
+        try {
+            cancelReverse();
+            reverseSubscription = s.generalVehicleStates().reverseGearEngaged().subscribe(new Consumer() {
+                public void accept(Object engaged) {
+                    onReverseGear(engaged);
+                }
+            });
+            note("reverse gear watched (" + s.getClass().getName() + ")");
+        } catch (Throwable t) {
+            note("reverse gear not watched: " + t);
+        }
+    }
+
+    private void cancelReverse() {
+        try {
+            if (reverseSubscription != null) {
+                reverseSubscription.cancel();
+            }
+        } catch (Throwable t) {
+            // nothing to do
+        }
+        reverseSubscription = null;
+    }
+
+    private void closeVehicleTracker() {
+        cancelReverse();
+        try {
+            if (vehicleTracker != null) {
+                vehicleTracker.close();
+            }
+        } catch (Throwable t) {
+            // nothing to do
+        }
+        vehicleTracker = null;
     }
 
     // ---- the automatic camera ---------------------------------------------------

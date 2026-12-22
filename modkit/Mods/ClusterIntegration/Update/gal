@@ -87,14 +87,30 @@ if [ -x "$CLUSTER_BIN" ]; then
     fi
 fi
 
-echo "gal_start: $* LD_PRELOAD: $LD_PRELOAD LD_LIBRARY_PATH:$LD_LIBRARY_PATH" >> $GAL_PRELOAD_LOG
+# aa_nav.so (aa_view_insets, aa_arrival in settings.txt): Android Auto's
+# cockpit map follows the cockpit view, and as a trial its arrival time.
+# Preloaded after the hook and into gal only, not into the daemon started
+# above. aa_navprobe.so, the measuring library of the navprobe test packages,
+# hooks the same functions: only where aa_nav.so is not there, never both.
+AANAV=/mnt/app/eso/bin/apps/cluster/aa_nav.so
+NAVPROBE=/mnt/app/eso/bin/apps/cluster/aa_navprobe.so
+GAL_LD="$LD_PRELOAD"
+if [ -f $AANAV ]; then
+    GAL_LD="${GAL_LD:+$GAL_LD:}$AANAV"
+    echo "gal preload: $AANAV as well (aa_nav)" >> $GAL_PRELOAD_LOG
+elif [ -f $NAVPROBE ] && [ ! -f /mnt/app/eso/bin/apps/cluster/aa_navprobe_off ]; then
+    GAL_LD="${GAL_LD:+$GAL_LD:}$NAVPROBE"
+    echo "gal preload: $NAVPROBE as well (aa_navprobe)" >> $GAL_PRELOAD_LOG
+fi
+
+echo "gal_start: $* LD_PRELOAD: $GAL_LD LD_LIBRARY_PATH:$LD_LIBRARY_PATH" >> $GAL_PRELOAD_LOG
 
 if [ ! -x /mnt/app/eso/bin/apps/gal.real ]; then
     echo "error: /mnt/app/eso/bin/apps/gal.real missing, cannot start gal (restore it from Backup/gal.real on the SD card)" >> $GAL_PRELOAD_LOG
     exit 127
 fi
 
-/mnt/app/eso/bin/apps/gal.real "$@"
+LD_PRELOAD="$GAL_LD" /mnt/app/eso/bin/apps/gal.real "$@"
 rc=$?
 echo "gal_exit: $rc" >> $GAL_PRELOAD_LOG
 exit $rc

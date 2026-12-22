@@ -8,11 +8,15 @@
 package de.audi.tghu.combinavi.hmi;
 
 import de.audi.app.terminalmode.smartphone.androidauto2.nav.CarPlayMapSetting;
+import de.audi.app.terminalmode.smartphone.androidauto2.nav.HudTurnFeed;
+import de.audi.app.terminalmode.smartphone.androidauto2.nav.ModSettings;
+import de.audi.app.terminalmode.smartphone.androidauto2.nav.ModTexts;
 import de.audi.app.terminalmode.smartphone.androidauto2.nav.TurnBoxSetting;
 import de.audi.atip.base.IFrameworkAccess;
 import de.audi.atip.hmi.model.ChoiceModel;
 import de.audi.atip.hmi.model.HMIModel;
 import de.audi.atip.hmi.model.listener.DefaultChoiceListener;
+import de.audi.atip.hmi.model.sysconst.SysConstModel;
 import de.audi.atip.hmi.view.HMIView;
 import de.audi.atip.hmi.view.Screen;
 import de.audi.atip.model.CombiNaviModelBank;
@@ -27,10 +31,13 @@ import de.eso.widgets.guide.ILabelGuide;
 import de.eso.widgets.guide.ILabelMenuItemConfigGuide;
 import de.eso.widgets.guide.IMenuCombiGuide;
 import de.eso.widgets.guide.IMenuItemGuide;
+import de.eso.widgets.guide.IRadioButtonGuide;
+import de.eso.widgets.guide.IRadioButtonMenuItemConfigGuide;
 import de.eso.widgets.guide.IScreenAreaContainerGuide;
 import de.eso.widgets.guide.IScreenGuide;
 import de.eso.widgets.guide.ISelectionCursorGuide;
 import de.eso.widgets.guide.ISubmenuMenuItemConfigGuide;
+import de.eso.widgets.guide.ITitleLineCombiGuide;
 import de.eso.widgets.guide.IWidgetFactoryGuide;
 
 /**
@@ -66,6 +73,42 @@ import de.eso.widgets.guide.IWidgetFactoryGuide;
  * the box is taken away there). Shown where the first row is, on a car with
  * the turn box (TurnBoxSetting.isMenuVisible).
  *
+ * A submenu of the mod's own (2026-12-07): one more row, "Smartphone Cockpit",
+ * always shown, opens a screen of the mod. The way in is Audi's own: the
+ * navigation menu has a row "warnings" for the Asian regions (hidden
+ * elsewhere), which fires event 4000006; the cockpit's state machine
+ * (de.audi.tghu.combinavi.sm.CombiContextSMM) goes to state 4000029 on it,
+ * without a guard, and that state shows screen 4000022
+ * (nAV_FPK_SETTINGS_ASIA_WARNING); "back" leaves it like Audi's other
+ * submenus. Outside those regions nothing else leads there, so the new row
+ * fires the same event and the factory builds the mod's screen for 4000022.
+ * In the Asian regions (2 to 5) it is the other way round (2026-12-18, issue
+ * 23): there the "warnings" row is Audi's, and the auto zoom submenu row
+ * (event 400491, state 4000031, screen 4000013, nAV_FPK_SETTINGS_AUTOZOOM)
+ * is hidden by the same condition, an auto zoom checkbox in its place. That
+ * transition has no guard either, the state no triggers of its own and the
+ * same superstate for "back", so there the new row fires 400491 and the
+ * factory builds the mod's screen for 4000013 (read in the lsd.jar of
+ * MH2p_AS_AUG35_P2873 and P2711; the classes of combinavi are byte-identical
+ * there and in the European P2873). The state machine is not touched. When
+ * the region cannot be read, and with the menu switched off
+ * (ModSettings.menuOff) there is no row and both screens stay Audi's. On the A6 C8 (P2711,
+ * 2026-12-07, trial menue1): the row, the screen, checkboxes with and without
+ * an icon, a radio group on a model of its own (itemSelected hands over the
+ * row's widget id; -1 for a checkbox row) and "back" all work, without a
+ * phone as well.
+ * The texts of both menus come from ModTexts, in the MMI's language where
+ * the mod has it (English and German), asked for when a screen is built.
+ * The box is one choice of four there (three in menue4, the fourth since menue8): a heading and the radio
+ * rows off / only in the other tabs / everywhere, on a model of their own
+ * (index 35) that shows TurnBoxSetting.mode(); the checkbox "Turn Box on Map"
+ * of the navigation menu stays and shows the same setting (syncBox).
+ * The screen's other rows are checkboxes: "Smartphone Map" on its model
+ * above, and one row per key of SETTING_KEYS on a model of its own (index 36
+ * and up), kept by ModSettings. A row is built only for
+ * what is installed on the car (ModSettings.rowShown), looked at when the
+ * screen is built, once per start of the MMI.
+ *
  * Java 1.4 source level.
  */
 public final class CarPlayMapMenu {
@@ -73,10 +116,58 @@ public final class CarPlayMapMenu {
     static final int SCREEN_MENU = 4000003;
     static final int MODEL_ID = 4000033;
     private static final int INDEX = MODEL_ID % 100000;
-    private static final String LABEL = "Smartphone Map";
+    /* the English texts, for the log lines; what the menu shows comes from text() */
+    private static final String LABEL = ModTexts.english(ModTexts.MAP);
     static final int BOX_MODEL_ID = 4000034;
     private static final int BOX_INDEX = BOX_MODEL_ID % 100000;
-    private static final String BOX_LABEL = "Turn Box on Map";
+    private static final String BOX_LABEL = ModTexts.english(ModTexts.BOX_ON_MAP);
+    /* the submenu: Audi's Asian warnings screen outside the Asian regions, its auto zoom screen in them */
+    static final int SCREEN_SUBMENU = 4000022;
+    private static final int EVENT_SUBMENU = 4000006;
+    static final int SCREEN_SUBMENU_ASIA = 4000013;
+    private static final int EVENT_SUBMENU_ASIA = 400491;
+    /* the way in, decided with the submenu (submenuWanted) */
+    private static volatile int subScreen = SCREEN_SUBMENU;
+    private static volatile int subEvent = EVENT_SUBMENU;
+    private static final int REGION_MODEL = 442;
+    /*
+     * The submenu's own rows: keys of ModSettings, in the order of the screen. Row i sits on the ChoiceModel
+     * module 40 index SETTING_FIRST_INDEX + i. The texts of both menus are in ModTexts, by these keys.
+     *
+     * No row for the head-up display any more (komo34, 2026-12-19): switching it off left Audi's current street and
+     * the navigation layout on the display while the phone guided (tester-02, S6, P2873, dev20 to dev28). Audi's own
+     * setting "navigation off" lives in the cluster (HUDSetup.rgi), which the menu cannot reach; that setting in
+     * Audi's own menu clears it. hud_navigation in settings.txt still decides what is installed.
+     */
+    private static final String[] SETTING_KEYS = {
+        ModSettings.FLAG, ModSettings.ANIMATION, ModSettings.AUTO_CAMERA
+    };
+    /*
+     * The box: one choice of four, radio rows on the ChoiceModel module 40 index 35. A radio row shows as
+     * chosen while the model's value is its widget id, and itemSelected hands that id over (A6, menue1).
+     * The row of TurnBoxSetting's mode m (MODE_OFF, MODE_TABS, MODE_ALL, MODE_BOTH) has the widget id
+     * BOX_MODE_WIDGET + m and the text BOX_MODE_TEXTS[m]. The screen lists them in BOX_MODE_ORDER: the default
+     * first, the two "only" choices last (a tester's wish, 2026-12-09).
+     */
+    static final int BOX_MODE_ID = BOX_MODEL_ID + 1;
+    private static final int BOX_MODE_INDEX = BOX_MODE_ID % 100000;
+    private static final int BOX_MODE_WIDGET = 601;
+    private static final String[] BOX_MODE_TEXTS = { ModTexts.BOX_OFF, ModTexts.BOX_TABS, ModTexts.BOX_ALL, ModTexts.BOX_BOTH };
+    private static final int[] BOX_MODE_ORDER = {
+        TurnBoxSetting.MODE_TABS, TurnBoxSetting.MODE_BOTH, TurnBoxSetting.MODE_ALL, TurnBoxSetting.MODE_OFF
+    };
+    private static volatile ChoiceModel boxModeModel;
+    /** Audi's name for the MMI's language, as its own screen factories ask for it (AbstractScreenFactory). */
+    private static final String LANGUAGE_COMPONENT = "LANG_COMPONENT_HMI";
+    private static volatile IFrameworkAccess framework;
+    private static String lastLanguage = "";
+    private static final int SETTING_FIRST_INDEX = BOX_MODE_INDEX + 1;
+    private static final int SETTING_FIRST_ID = BOX_MODE_ID + 1;
+    private static final ChoiceModel[] settingModels = new ChoiceModel[SETTING_KEYS.length];
+    private static final int SUB_UNKNOWN = 0;
+    private static final int SUB_YES = 1;
+    private static final int SUB_NO = 2;
+    private static int submenu = SUB_UNKNOWN;
 
     private static volatile ChoiceModel model;
     private static volatile ChoiceModel boxModel;
@@ -94,12 +185,73 @@ public final class CarPlayMapMenu {
     }
 
     static CombiNaviScreenFactory newFactory(IFrameworkAccess fw, IWidgetFactoryGuide widgetFactory) {
+        framework = fw;
         try {
             return new Factory(fw, widgetFactory);
         } catch (Throwable t) {
             CarPlayMapSetting.log("Carplay Map: screen factory failed, stock menu: " + t);
             return new CombiNaviScreenFactory(fw, widgetFactory);
         }
+    }
+
+    /*
+     * The MMI's language as Audi's code for it ("de_DE", "en_GB", ...), asked for whenever a screen is built;
+     * null when it cannot be read, which gives English. The HMI drops its built screens when the language
+     * changes, so the menus follow at their next opening.
+     */
+    private static String language() {
+        String code = null;
+        try {
+            code = framework.getLanguageMgr().getCurrentLanguage(LANGUAGE_COMPONENT).getHmiCode();
+        } catch (Throwable t) {
+            code = null;
+        }
+        try {
+            String now = String.valueOf(code);
+            if (!now.equals(lastLanguage)) {
+                lastLanguage = now;
+                CarPlayMapSetting.log("Smartphone Cockpit menu: the MMI's language is " + now + ", texts in "
+                        + ModTexts.language(code));
+            }
+        } catch (Throwable t) {
+        }
+        return code;
+    }
+
+    /** What the menu shows for a key of ModTexts, in the MMI's language. */
+    private static String text(String key) {
+        return ModTexts.text(key, language());
+    }
+
+    /*
+     * The submenu and its way in: outside the Asian regions screen 4000022 (Audi's warnings, hidden there), in
+     * them screen 4000013 (Audi's auto zoom submenu, hidden there). Decided once, by the first screen that asks,
+     * so that the row and its screen agree.
+     */
+    static synchronized boolean submenuWanted(int terminalID) {
+        if (submenu == SUB_UNKNOWN) {
+            submenu = SUB_NO;
+            try {
+                if (ModSettings.menuOff()) {
+                    CarPlayMapSetting.log("Smartphone Cockpit menu: off (cockpit_menu=0 or the file menu_off)");
+                } else {
+                    int region = ((SysConstModel) CombiNaviScreenFactory.getModel(REGION_MODEL, terminalID)).getValue();
+                    if (region == 2 || region == 3 || region == 4 || region == 5) {
+                        subScreen = SCREEN_SUBMENU_ASIA;
+                        subEvent = EVENT_SUBMENU_ASIA;
+                        submenu = SUB_YES;
+                        CarPlayMapSetting.log("Smartphone Cockpit menu: wanted (region " + region
+                                + ", Asian: in place of Audi's auto zoom submenu, hidden here; its warnings stay)");
+                    } else {
+                        submenu = SUB_YES;
+                        CarPlayMapSetting.log("Smartphone Cockpit menu: wanted (region " + region + ")");
+                    }
+                }
+            } catch (Throwable t) {
+                CarPlayMapSetting.log("Smartphone Cockpit menu: not built, the region could not be read: " + t);
+            }
+        }
+        return submenu == SUB_YES;
     }
 
     /* fires the model so that open menu screens run executeCondition again */
@@ -115,6 +267,14 @@ public final class CarPlayMapMenu {
                 }
             }
         }
+        syncBox();
+    }
+
+    /*
+     * The box has two views of one setting: the checkbox "Turn Box on Map" of the navigation menu and the
+     * choice of four in the submenu. After either was used both models get what TurnBoxSetting says now.
+     */
+    static void syncBox() {
         ChoiceModel b = boxModel;
         if (b != null) {
             synchronized (b) {
@@ -126,19 +286,65 @@ public final class CarPlayMapMenu {
                 }
             }
         }
+        ChoiceModel c = boxModeModel;
+        if (c != null) {
+            synchronized (c) {
+                c.forceUpdate(true);
+                try {
+                    c.setValue(BOX_MODE_WIDGET + TurnBoxSetting.mode());
+                } finally {
+                    c.forceUpdate(false);
+                }
+            }
+        }
     }
 
     static final class Bank extends CombiNaviModelBank {
         Bank() {
             super();
-            HMIModel[] grown = new HMIModel[BOX_INDEX + 1];
+            HMIModel[] grown = new HMIModel[SETTING_FIRST_INDEX + SETTING_KEYS.length];
             System.arraycopy(this.models, 0, grown, 0, this.models.length);
             this.models = grown;
-            int[] ids = new int[this.modelIDs.length + 2];
-            System.arraycopy(this.modelIDs, 0, ids, 0, this.modelIDs.length);
-            ids[ids.length - 2] = MODEL_ID;
-            ids[ids.length - 1] = BOX_MODEL_ID;
+            int stock = this.modelIDs.length;
+            int[] ids = new int[stock + 3 + SETTING_KEYS.length];
+            System.arraycopy(this.modelIDs, 0, ids, 0, stock);
+            ids[stock] = MODEL_ID;
+            ids[stock + 1] = BOX_MODEL_ID;
+            ids[stock + 2] = BOX_MODE_ID;
+            for (int i = 0; i < SETTING_KEYS.length; ++i) {
+                ids[stock + 3 + i] = SETTING_FIRST_ID + i;
+            }
             this.modelIDs = ids;
+        }
+
+        /*
+         * The model of a row of the submenu: a checkbox on ModSettings. Switching stores the value and tells
+         * the readers (HudTurnFeed.settingChanged), which look the switches up where they use them.
+         */
+        private void createSetting(int modelIdx) {
+            if (this.models[modelIdx] != null) {
+                return;
+            }
+            final int n = modelIdx - SETTING_FIRST_INDEX;
+            final String key = SETTING_KEYS[n];
+            final String label = ModTexts.english(key);
+            final ChoiceModel m = new ChoiceModel(SETTING_FIRST_ID + n);
+            m.setChoiceListener(new DefaultChoiceListener() {
+                public void itemSelected(int id, int itemID, int col, int terminalID) {
+                    try {
+                        boolean on = m.getValue() != 1;
+                        m.setValue(on ? 1 : 0);
+                        String what = label + ": menu set " + (on ? "on" : "off") + ModSettings.set(key, on);
+                        CarPlayMapSetting.log("Smartphone Cockpit menu: " + what);
+                        HudTurnFeed.settingChanged(what);
+                    } catch (Throwable t) {
+                        CarPlayMapSetting.log("Smartphone Cockpit menu: " + label + ": toggle failed: " + t);
+                    }
+                }
+            });
+            m.setValue(ModSettings.value(key) ? 1 : 0);
+            this.models[modelIdx] = m;
+            settingModels[n] = m;
         }
 
         /* the second row's model: the same kind as the first one's */
@@ -153,6 +359,7 @@ public final class CarPlayMapMenu {
                         int value = m.getValue() == 1 ? 0 : 1;
                         m.setValue(value);
                         TurnBoxSetting.setOnMap(value == 1);
+                        syncBox();
                     } catch (Throwable t) {
                         CarPlayMapSetting.log("Turn Box on Map: toggle failed: " + t);
                     }
@@ -163,9 +370,44 @@ public final class CarPlayMapMenu {
             boxModel = m;
         }
 
+        /* The model of the submenu's four radio rows for the box (TurnBoxSetting.mode). */
+        private void createBoxMode(int modelIdx) {
+            if (this.models[modelIdx] != null) {
+                return;
+            }
+            final ChoiceModel m = new ChoiceModel(BOX_MODE_ID);
+            m.setChoiceListener(new DefaultChoiceListener() {
+                public void itemSelected(int id, int itemID, int col, int terminalID) {
+                    try {
+                        int mode = itemID - BOX_MODE_WIDGET;
+                        if (mode < TurnBoxSetting.MODE_OFF || mode > TurnBoxSetting.MODE_BOTH) {
+                            CarPlayMapSetting.log("Turn Box: a row the menu does not have was chosen (item " + itemID + ")");
+                            return;
+                        }
+                        m.setValue(itemID);
+                        TurnBoxSetting.setMode(mode);
+                        syncBox();
+                    } catch (Throwable t) {
+                        CarPlayMapSetting.log("Turn Box: choosing failed: " + t);
+                    }
+                }
+            });
+            m.setValue(BOX_MODE_WIDGET + TurnBoxSetting.mode());
+            this.models[modelIdx] = m;
+            boxModeModel = m;
+        }
+
         protected synchronized void createModel(int modelIdx) {
             if (modelIdx == BOX_INDEX) {
                 createBoxModel(modelIdx);
+                return;
+            }
+            if (modelIdx == BOX_MODE_INDEX) {
+                createBoxMode(modelIdx);
+                return;
+            }
+            if (modelIdx >= SETTING_FIRST_INDEX && modelIdx < SETTING_FIRST_INDEX + SETTING_KEYS.length) {
+                createSetting(modelIdx);
                 return;
             }
             if (modelIdx != INDEX) {
@@ -198,8 +440,13 @@ public final class CarPlayMapMenu {
         }
     }
 
+    /* the navigation menu last built has the submenu's row in place of the two checkboxes */
+    private static volatile boolean rowOnly;
+
     static final class Factory extends CombiNaviScreenFactory {
         private boolean logged;
+        private boolean subLogged;
+        private boolean subOurs;        /* the submenu's screen (subScreen) is the mod's, not Audi's */
 
         Factory(IFrameworkAccess fw, IWidgetFactoryGuide widgetFactory) {
             super(fw, widgetFactory);
@@ -212,16 +459,38 @@ public final class CarPlayMapMenu {
                     if (!logged) {
                         logged = true;
                         CarPlayMapSetting.log("Carplay Map: menu row added (terminal " + terminalID + ")");
+                        CarPlayMapSetting.log(rowOnly
+                                ? "Smartphone Cockpit menu: its row is second in the navigation menu, the two checkboxes are in the submenu only"
+                                : "Smartphone Cockpit menu: no submenu row, the two checkboxes are in the navigation menu");
                     }
                     return s;
                 } catch (Throwable t) {
                     CarPlayMapSetting.log("Carplay Map: menu row not added, stock menu: " + t);
                 }
             }
+            if ((screenID == SCREEN_SUBMENU || screenID == SCREEN_SUBMENU_ASIA) && submenuWanted(terminalID)
+                    && screenID == subScreen) {
+                try {
+                    Screen s = buildSubmenu(this, terminalID);
+                    subOurs = true;
+                    if (!subLogged) {
+                        subLogged = true;
+                        CarPlayMapSetting.log("Smartphone Cockpit menu: screen built (terminal " + terminalID + ")");
+                    }
+                    return s;
+                } catch (Throwable t) {
+                    subOurs = false;
+                    CarPlayMapSetting.log("Smartphone Cockpit menu: screen not built, Audi's screen " + screenID
+                            + " instead: " + t);
+                }
+            }
             return super.createScreen(screenID, terminalID);
         }
 
         public void executeCondition(int modelId, int screenId, HMIView[] conditionWidgets, int terminalID) {
+            if (screenId == subScreen && subOurs) {
+                return;         /* the mod's screen has no conditions; Audi's for that screen do not fit its widgets */
+            }
             if (screenId == SCREEN_MENU && modelId == MODEL_ID) {
                 try {
                     ((IMenuItemGuide) conditionWidgets[0]).setVisibleByGuide(CarPlayMapSetting.isMenuVisible());
@@ -269,7 +538,7 @@ public final class CarPlayMapMenu {
         carplayMapIcon.setCoordinateSets(new int[]{1, 0, 0, 40, 40, 0, 0, 40, 40});
         carplayMapIcon.setIntegerContentInterpretation(IIconGuide.INTEGER_AS_BITMAP_INDEX);
         ILabelGuide carplayMap_Label = widgetFactory.createLabel();
-        carplayMap_Label.setText(LABEL);
+        carplayMap_Label.setText(text(ModTexts.MAP));
         ICheckboxGuide carplayMapCheckbox = widgetFactory.createCheckbox();
         carplayMapCheckbox.setModelID(MODEL_ID);
         ICheckboxMenuItemConfigGuide carplayMapConfig = widgetFactory.createCheckboxMenuItemConfig();
@@ -286,7 +555,7 @@ public final class CarPlayMapMenu {
         turnBoxIcon.setCoordinateSets(new int[]{1, 0, 0, 40, 40, 0, 0, 40, 40});
         turnBoxIcon.setIntegerContentInterpretation(IIconGuide.INTEGER_AS_BITMAP_INDEX);
         ILabelGuide turnBox_Label = widgetFactory.createLabel();
-        turnBox_Label.setText(BOX_LABEL);
+        turnBox_Label.setText(text(ModTexts.BOX_ON_MAP));
         ICheckboxGuide turnBoxCheckbox = widgetFactory.createCheckbox();
         turnBoxCheckbox.setModelID(BOX_MODEL_ID);
         ICheckboxMenuItemConfigGuide turnBoxConfig = widgetFactory.createCheckboxMenuItemConfig();
@@ -296,6 +565,27 @@ public final class CarPlayMapMenu {
         IMenuItemGuide turnBox = widgetFactory.createMenuItem(turnBoxConfig);
         turnBox.setModelID(BOX_MODEL_ID);
         turnBox.setVisibleByGuide(TurnBoxSetting.isMenuVisible());
+        /* added: the row that opens the mod's submenu, built like Audi's submenu rows below */
+        IMenuItemGuide cockpitMenu = null;
+        if (submenuWanted(terminalID)) {
+            try {
+                IIconGuide cockpitMenuIcon = widgetFactory.createIcon();
+                cockpitMenuIcon.setBitmaps(new int[]{4000012});
+                cockpitMenuIcon.setBoundsByGuide(0, 0, 40, 40);
+                cockpitMenuIcon.setCoordinateSets(new int[]{1, 0, 0, 40, 40, 0, 0, 40, 40});
+                cockpitMenuIcon.setIntegerContentInterpretation(IIconGuide.INTEGER_AS_BITMAP_INDEX);
+                ILabelGuide cockpitMenu_Label = widgetFactory.createLabel();
+                cockpitMenu_Label.setText(text(ModTexts.MENU));
+                ISubmenuMenuItemConfigGuide cockpitMenuConfig = widgetFactory.createSubmenuMenuItemConfig();
+                cockpitMenuConfig.add(cockpitMenuIcon);
+                cockpitMenuConfig.add(cockpitMenu_Label);
+                cockpitMenu = widgetFactory.createMenuItem(cockpitMenuConfig);
+                cockpitMenu.setEvent(subEvent);
+            } catch (Throwable t) {
+                cockpitMenu = null;
+                CarPlayMapSetting.log("Smartphone Cockpit menu: row not built: " + t);
+            }
+        }
         IIconGuide lastDestIcon = widgetFactory.createIcon();
         lastDestIcon.setBitmaps(new int[]{4000006});
         lastDestIcon.setBoundsByGuide(0, 0, 40, 40);
@@ -434,8 +724,13 @@ public final class CarPlayMapMenu {
         menu.add(audi2PlusFocusCursor, 1);
         menu.add(selection_Cursor, 2);
         menu.add(map);
-        menu.add(carplayMap);
-        menu.add(turnBox);
+        if (cockpitMenu != null) {
+            /* everything of the mod is in the submenu: its row takes the place of the two checkboxes */
+            menu.add(cockpitMenu);
+        } else {
+            menu.add(carplayMap);
+            menu.add(turnBox);
+        }
         menu.add(last_destinations);
         menu.add(favorites);
         menu.add(emptySpaceBeforeSeperatingLine);
@@ -486,8 +781,180 @@ public final class CarPlayMapMenu {
         nAV_FPK_MENUScreen.setModelIDs(new int[]{4000027});
         nAV_FPK_MENUScreen.setEventIDs(new int[]{4000011});
         /* sorted: AbstractScreenBase looks the ids up with a binary search */
-        nAV_FPK_MENUScreen.setConditionWidgets(new int[]{442, 403808, 403815, MODEL_ID, BOX_MODEL_ID}, new IAbstractWidgetGuide[][]{{auto_zoom_not_Asia, autoZoom_Asia, trafficStatusBar_Asia, warnings_Asia}, {auto_zoom_not_Asia, autoZoom_Asia}, {stop_guidance}, {carplayMap}, {turnBox}});
+        if (cockpitMenu != null) {
+            /* Audi's own three conditions: the two checkbox rows are not in this menu */
+            nAV_FPK_MENUScreen.setConditionWidgets(new int[]{442, 403808, 403815}, new IAbstractWidgetGuide[][]{{auto_zoom_not_Asia, autoZoom_Asia, trafficStatusBar_Asia, warnings_Asia}, {auto_zoom_not_Asia, autoZoom_Asia}, {stop_guidance}});
+        } else {
+            nAV_FPK_MENUScreen.setConditionWidgets(new int[]{442, 403808, 403815, MODEL_ID, BOX_MODEL_ID}, new IAbstractWidgetGuide[][]{{auto_zoom_not_Asia, autoZoom_Asia, trafficStatusBar_Asia, warnings_Asia}, {auto_zoom_not_Asia, autoZoom_Asia}, {stop_guidance}, {carplayMap}, {turnBox}});
+        }
+        rowOnly = cockpitMenu != null;
         return (Screen) nAV_FPK_MENUScreen;
     }
+
+    /*
+     * The mod's submenu, in place of nAV_FPK_SETTINGS_ASIA_WARNING (4000022), in the Asian regions of
+     * nAV_FPK_SETTINGS_AUTOZOOM (4000013). Title line, back symbol, menu
+     * and screen as in Audi's submenus (CombiNaviScreenBag1.nAV_FPK_SETTINGS_AUTOZOOM of the P2711 HMI);
+     * texts set directly. Rows without an event, so switching stays on the screen. The rows are built one by
+     * one: one that cannot be built is left out and named in the log.
+     */
+    private static Screen buildSubmenu(CombiNaviScreenFactory screenFactory, int terminalID) {
+        IWidgetFactoryGuide widgetFactory = screenFactory.getWidgetFactory(terminalID);
+        ILabelGuide moduleLabel = widgetFactory.createLabel();
+        moduleLabel.setTextIds(new int[]{4000016});
+        moduleLabel.setAlignment(2, 6);
+        moduleLabel.setCoordinateSets(new int[]{1, 0, 0, -1, -1, 0, 0, -1, -1});
+        moduleLabel.setHighlightedByGuide(true);
+        ILabelGuide screenName = widgetFactory.createLabel();
+        screenName.setText(text(ModTexts.MENU));
+        screenName.setAlignment(2, 6);
+        screenName.setCoordinateSets(new int[]{3, 0, 0, -1, -1, 0, 0, 326, -1});
+        IIconGuide backButtonIcon = widgetFactory.createIcon();
+        backButtonIcon.setBitmaps(new int[]{4000014});
+        backButtonIcon.setBoundsByGuide(0, 0, 40, 40);
+        backButtonIcon.setIntegerContentInterpretation(IIconGuide.INTEGER_AS_BITMAP_INDEX);
+        backButtonIcon.setScaleMode(1);
+        ITitleLineCombiGuide mainGoupNameMid = widgetFactory.createTitleLineCombi();
+        mainGoupNameMid.setFonts(FontFactory.getFonts(1));
+        mainGoupNameMid.setBoundsByGuide(512, 149, 896, 67);
+        mainGoupNameMid.setChainedAction(0);
+        mainGoupNameMid.setCoordinateSets(new int[]{3, 512, 149, 896, 67, 693, 149, 534, 67});
+        mainGoupNameMid.add(moduleLabel);
+        mainGoupNameMid.add(screenName);
+        mainGoupNameMid.add(backButtonIcon);
+        IScreenAreaContainerGuide screenNameArea = widgetFactory.createScreenAreaContainer();
+        screenNameArea.setBoundsByGuide(0, 0, 1020, 62);
+        screenNameArea.setCoordinateSets(new int[]{3, 0, 0, 1020, 62, 0, 0, 432, 62});
+        screenNameArea.add(mainGoupNameMid);
+        IFocusCursorGuide focusCursor = widgetFactory.createFocusCursor();
+        IMenuCombiGuide menu = widgetFactory.createMenuCombi();
+        menu.setBoundsByGuide(523, 216, 876, 367);
+        menu.setCoordinateSets(new int[]{3, 523, 216, 876, 367, 703, 216, 516, 367});
+        menu.setItemsGap(7);
+        menu.add(focusCursor, 1);
+        int rows = 0;
+        String left = "";
+        String not = "";
+        /* the phone's map in the cockpit: the model of the row in the menu above */
+        try {
+            menu.add(checkboxRow(widgetFactory, MODEL_ID, text(ModTexts.MAP), false));
+            ++rows;
+        } catch (Throwable t) {
+            left = left + " [" + LABEL + ": " + t + "]";
+        }
+        /* the box: a line, a heading that the cursor skips, four radio rows, a line */
+        if (ModSettings.rowShown(ModSettings.TURN_BOX)) {
+            try {
+                menu.add(lineRow(widgetFactory));
+                menu.add(headingRow(widgetFactory, text(ModTexts.BOX_HEADING)));
+            } catch (Throwable t) {
+                left = left + " [heading " + ModTexts.english(ModSettings.TURN_BOX) + ": " + t + "]";
+            }
+            for (int i = 0; i < BOX_MODE_ORDER.length; ++i) {
+                int mode = BOX_MODE_ORDER[i];
+                try {
+                    ILabelGuide label = widgetFactory.createLabel();
+                    label.setText(text(BOX_MODE_TEXTS[mode]));
+                    IRadioButtonGuide radio = widgetFactory.createRadioButton();
+                    radio.setModelID(BOX_MODE_ID);
+                    radio.setWidgetId(BOX_MODE_WIDGET + mode);
+                    IRadioButtonMenuItemConfigGuide config = widgetFactory.createRadioButtonMenuItemConfig();
+                    config.add(label);
+                    config.add(radio);
+                    IMenuItemGuide item = widgetFactory.createMenuItem(config);
+                    item.setModelID(BOX_MODE_ID);
+                    item.setWidgetId(BOX_MODE_WIDGET + mode);
+                    menu.add(item);
+                    ++rows;
+                } catch (Throwable t) {
+                    left = left + " [" + ModTexts.english(BOX_MODE_TEXTS[mode]) + ": " + t + "]";
+                }
+            }
+            try {
+                menu.add(lineRow(widgetFactory));
+            } catch (Throwable t) {
+                left = left + " [line: " + t + "]";
+            }
+        } else {
+            not = not + " " + ModSettings.TURN_BOX;
+        }
+        for (int i = 0; i < SETTING_KEYS.length; ++i) {
+            if (!ModSettings.rowShown(SETTING_KEYS[i])) {
+                not = not + " " + SETTING_KEYS[i];
+                continue;
+            }
+            try {
+                menu.add(checkboxRow(widgetFactory, SETTING_FIRST_ID + i, text(SETTING_KEYS[i]), false));
+                ++rows;
+            } catch (Throwable t) {
+                left = left + " [" + ModTexts.english(SETTING_KEYS[i]) + ": " + t + "]";
+            }
+        }
+        if (not.length() > 0) {
+            CarPlayMapSetting.log("Smartphone Cockpit menu: not installed on this car, no row:" + not);
+        }
+        CarPlayMapSetting.log("Smartphone Cockpit menu: " + rows + " rows" + (left.length() > 0 ? ", left out:" + left : ""));
+        IScreenAreaContainerGuide mainArea = widgetFactory.createScreenMainAreaContainer();
+        mainArea.setBoundsByGuide(0, 0, 1920, 720);
+        mainArea.add(menu);
+        IScreenGuide screen = widgetFactory.createScreen(subScreen, screenFactory, terminalID);
+        screen.setFonts(FontFactory.getFonts(0));
+        screen.setColorIndices(new int[]{7, 0, 4, 2, 0});
+        screen.setColorPalettes(PALETTES);
+        screen.add(screenNameArea, 3);
+        screen.add(mainArea, 1);
+        return (Screen) screen;
+    }
+
+    /* A thin line between two groups, as the navigation menu has it above "stop guidance" (its first of two rows). */
+    private static IMenuItemGuide lineRow(IWidgetFactoryGuide widgetFactory) {
+        ILabelGuide empty = widgetFactory.createLabel();
+        ILabelMenuItemConfigGuide config = widgetFactory.createLabelMenuItemConfig();
+        config.add(empty);
+        IMenuItemGuide line = widgetFactory.createMenuItem(config);
+        line.setBoundsByGuide(0, 0, -1, 1);
+        line.setEnabledByGuide(false);
+        line.setInfoLineEnabled(false);
+        line.setSeparatingLineType(1);
+        line.setSkippedByCursor(true);
+        return line;
+    }
+
+    /* A row of text the cursor skips, as Audi's "no favourites stored" row (nAV_FPK_FAVORITES). */
+    private static IMenuItemGuide headingRow(IWidgetFactoryGuide widgetFactory, String text) {
+        ILabelGuide label = widgetFactory.createLabel();
+        label.setText(text);
+        label.setMaxLines(1);
+        ILabelMenuItemConfigGuide config = widgetFactory.createLabelMenuItemConfig();
+        config.add(label);
+        IMenuItemGuide heading = widgetFactory.createMenuItem(config);
+        heading.setSkippedByCursor(true);
+        return heading;
+    }
+
+    /* A row with a checkbox on a ChoiceModel (1 = checked); with the icon it is built like the rows of the menu above. */
+    private static IMenuItemGuide checkboxRow(IWidgetFactoryGuide widgetFactory, int modelID, String text, boolean icon) {
+        ICheckboxMenuItemConfigGuide config = widgetFactory.createCheckboxMenuItemConfig();
+        if (icon) {
+            IIconGuide rowIcon = widgetFactory.createIcon();
+            rowIcon.setBitmaps(new int[]{4000005});
+            rowIcon.setBoundsByGuide(0, 0, 40, 40);
+            rowIcon.setCoordinateSets(new int[]{1, 0, 0, 40, 40, 0, 0, 40, 40});
+            rowIcon.setIntegerContentInterpretation(IIconGuide.INTEGER_AS_BITMAP_INDEX);
+            config.add(rowIcon);
+        }
+        ILabelGuide label = widgetFactory.createLabel();
+        label.setText(text);
+        ICheckboxGuide checkbox = widgetFactory.createCheckbox();
+        checkbox.setModelID(modelID);
+        config.add(label);
+        config.add(checkbox);
+        IMenuItemGuide item = widgetFactory.createMenuItem(config);
+        item.setModelID(modelID);
+        return item;
+    }
+
+    /* the colour palettes of Audi's cockpit navigation screens */
+    private static final int[][] PALETTES = new int[][]{{-1, 255, -1, -1, 0x666666FF, -286331137, -1751672833, 0, -88398337, 278507007, -2085221633, -1526331649}, {-1, 255, -1526331649, -1550414337, 0x666666FF, -277975297, -1644166913, 0, -88398337, 278507007, -2085221633, -1526331649}, {-1, 255, -88398337, -35146753, 0x666666FF, -1005057, -373003009, 0, -88398337, 278507007, -2085221633, -1526331649}, {-1, 255, 278507007, 2093470463, 0x666666FF, -1863122945, 1421856255, 0, -88398337, 278507007, -2085221633, -1526331649}, {-1, 255, -2085221633, -1042643713, 0x666666FF, -721771009, -2137105665, 0, -88398337, 278507007, -2085221633, -1526331649}};
 
 }

@@ -10,8 +10,14 @@ set -e
 cd "$(dirname "$0")"
 docker run --rm --platform linux/amd64 -v "$PWD":/src -w /src qnx65-armv7-toolchain:4.9 sh -c '
   arm-unknown-nto-qnx6.5.0eabi-gcc -O2 -Wall -Wextra -fPIC -shared -Wl,-init,komo_hook_init -o komo_hook.so komo_hook.c -lc'
+# komo_as.so: the same for the Asian firmware's navigation (ALPINE), installed
+# as /mnt/app/navigation/lib/blog.so, the dependency add_needed.py adds to the
+# navigation's lib/liblog.so (see komo_as.c). komo_as_test.c checks its
+# decision on the host: cc -o /tmp/komo_as_test komo_as_test.c && /tmp/komo_as_test
+docker run --rm --platform linux/amd64 -v "$PWD":/src -w /src qnx65-armv7-toolchain:4.9 sh -c '
+  arm-unknown-nto-qnx6.5.0eabi-gcc -O2 -Wall -Wextra -fPIC -shared -Wl,-init,komo_as_init -o komo_as.so komo_as.c -lc'
 # addneeded: the helper the installer runs on the unit to add dog.so to the
 # dependencies of the unit's own libwatchdog.so (and to take it out again).
 docker run --rm --platform linux/amd64 -v "$PWD":/src -w /src qnx65-armv7-toolchain:4.9 sh -c '
   arm-unknown-nto-qnx6.5.0eabi-gcc -O2 -Wall -Wextra -o addneeded addneeded.c -lc'
-ls -l komo_hook.so addneeded
+ls -l komo_hook.so komo_as.so addneeded

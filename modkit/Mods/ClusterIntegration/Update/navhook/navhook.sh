@@ -17,6 +17,8 @@
 # comes out after it, and it stays whenever this script cannot tell.
 
 NAVHOOK_DIR=/mnt/app/navigation
+NAVHOOK_LIBNAME=libwatchdog.so
+NAVHOOK_DEP=dog.so
 NAVHOOK_LIB="$NAVHOOK_DIR/libwatchdog.so"
 NAVHOOK_DOG="$NAVHOOK_DIR/dog.so"
 NAVHOOK_ORIG="$NAVHOOK_DIR/libwatchdog.so.orig"
@@ -26,6 +28,26 @@ NAVHOOK_PROGRAM="$NAVHOOK_DIR/navStartup"
 # MIB2P_MAIN_21_26_3. The hook checks the code it changes when it loads; this
 # is the same check one step earlier, so nothing is installed for another build.
 NAVHOOK_PROGRAM_SIZES="47516812 47923536"
+# The Asian firmware (MH2p_AS_AUG35_P2873, issue 23) has another navigation,
+# ALPINE's: no libwatchdog.so, and the box is drawn by the module
+# lib/navi_hmi_t.so. There the hook is blog.so (src/navhook/komo_as.c), one
+# more dependency of lib/liblog.so (a dependency of the navigation program),
+# and the build is told by the size of navi_hmi_t.so; the library checks the
+# module's code when it is loaded. Everything below is the same for both.
+# The variant is told by the module alone, not by liblog.so: with liblog.so
+# missing, navhook_remove has to know the AS names to keep or put back what is
+# there (the checks of issue 15), and navhook_install says "no navigation".
+NAVHOOK_VARIANT=here
+if [[ ! -f "$NAVHOOK_DIR/libwatchdog.so" && -f "$NAVHOOK_DIR/lib/navi_hmi_t.so" ]]; then
+    NAVHOOK_VARIANT=alpine
+    NAVHOOK_LIBNAME=liblog.so
+    NAVHOOK_DEP=blog.so
+    NAVHOOK_LIB="$NAVHOOK_DIR/lib/liblog.so"
+    NAVHOOK_DOG="$NAVHOOK_DIR/lib/blog.so"
+    NAVHOOK_ORIG="$NAVHOOK_DIR/lib/liblog.so.orig"
+    NAVHOOK_PROGRAM="$NAVHOOK_DIR/lib/navi_hmi_t.so"
+    NAVHOOK_PROGRAM_SIZES="2690244"
+fi
 NAVHOOK_TOOL="/tmp/cluster_addneeded.$$"
 NAVHOOK_WORK="/tmp/cluster_watchdog.$$"
 NAVHOOK_FAILS=/mnt/ota/modkit/komo_hook_fails
@@ -75,8 +97,8 @@ navhook_install() {
         print "nav box:           skipped (the navigation program is none of the builds the hook was written for: ${sz:-?} bytes, known are $NAVHOOK_PROGRAM_SIZES; nothing changed)"
         return 1
     fi
-    if [[ ! -f "$MOD_PATH/navhook/dog.so" ]]; then
-        print "nav box:           skipped (navhook/dog.so is missing on the card)"
+    if [[ ! -f "$MOD_PATH/navhook/$NAVHOOK_DEP" ]]; then
+        print "nav box:           skipped (navhook/$NAVHOOK_DEP is missing on the card)"
         return 1
     fi
     if ! navhook_tool; then
@@ -84,18 +106,18 @@ navhook_install() {
         navhook_tidy
         return 1
     fi
-    why=$("$NAVHOOK_TOOL" check "$NAVHOOK_LIB" dog.so 2>&1); rc=$?
+    why=$("$NAVHOOK_TOOL" check "$NAVHOOK_LIB" $NAVHOOK_DEP 2>&1); rc=$?
     if [[ $rc -ne 0 && $rc -ne 1 ]]; then
-        print "nav box:           skipped (libwatchdog.so cannot take the dependency: ${why:-no answer from the helper}; nothing changed)"
+        print "nav box:           skipped ($NAVHOOK_LIBNAME cannot take the dependency: ${why:-no answer from the helper}; nothing changed)"
         navhook_tidy
         return 1
     fi
 
     # dog.so first
     dog_new=0
-    if ! navhook_same "$MOD_PATH/navhook/dog.so" "$NAVHOOK_DOG"; then
+    if ! navhook_same "$MOD_PATH/navhook/$NAVHOOK_DEP" "$NAVHOOK_DOG"; then
         [[ -f "$NAVHOOK_DOG" ]] || dog_new=1
-        if ! navhook_put "$MOD_PATH/navhook/dog.so" "$NAVHOOK_DOG" || ! navhook_same "$MOD_PATH/navhook/dog.so" "$NAVHOOK_DOG"; then
+        if ! navhook_put "$MOD_PATH/navhook/$NAVHOOK_DEP" "$NAVHOOK_DOG" || ! navhook_same "$MOD_PATH/navhook/$NAVHOOK_DEP" "$NAVHOOK_DOG"; then
             print -u2 "ERROR: nav box: could not write $NAVHOOK_DOG"
             # with the dependency in place (rc 0) an older dog.so has to stay
             [[ $rc -eq 1 ]] && rm -f "$NAVHOOK_DOG" 2>/dev/null
@@ -109,7 +131,7 @@ navhook_install() {
     fi
 
     if [[ $rc -eq 0 ]]; then
-        print "nav box:           libwatchdog.so names dog.so already"
+        print "nav box:           $NAVHOOK_LIBNAME names $NAVHOOK_DEP already"
         navhook_tidy
         return 0
     fi
@@ -117,20 +139,20 @@ navhook_install() {
     # Build the changed library in /tmp and prove it before it goes anywhere:
     # the dependency is in, the size is the same, and taking it out again
     # gives the unit's file back byte for byte.
-    "$NAVHOOK_TOOL" add "$NAVHOOK_LIB" "$NAVHOOK_WORK.add" dog.so >/dev/null 2>&1 \
-        && "$NAVHOOK_TOOL" check "$NAVHOOK_WORK.add" dog.so >/dev/null 2>&1 \
+    "$NAVHOOK_TOOL" add "$NAVHOOK_LIB" "$NAVHOOK_WORK.add" $NAVHOOK_DEP >/dev/null 2>&1 \
+        && "$NAVHOOK_TOOL" check "$NAVHOOK_WORK.add" $NAVHOOK_DEP >/dev/null 2>&1 \
         && [[ "$(navhook_size "$NAVHOOK_WORK.add")" == "$(navhook_size "$NAVHOOK_LIB")" ]] \
-        && "$NAVHOOK_TOOL" remove "$NAVHOOK_WORK.add" "$NAVHOOK_WORK.back" dog.so >/dev/null 2>&1 \
+        && "$NAVHOOK_TOOL" remove "$NAVHOOK_WORK.add" "$NAVHOOK_WORK.back" $NAVHOOK_DEP >/dev/null 2>&1 \
         && navhook_same "$NAVHOOK_WORK.back" "$NAVHOOK_LIB"
     if [[ $? -ne 0 ]]; then
-        print "nav box:           skipped (the changed libwatchdog.so did not pass its check; nothing changed)"
+        print "nav box:           skipped (the changed $NAVHOOK_LIBNAME did not pass its check; nothing changed)"
         [[ $dog_new -eq 1 ]] && rm -f "$NAVHOOK_DOG" 2>/dev/null
         navhook_tidy
         return 1
     fi
 
     # The original, on the card and next to the library.
-    bk="$BACKUP_DIR/libwatchdog.so.original"
+    bk="$BACKUP_DIR/$NAVHOOK_LIBNAME.original"
     if ! navhook_same "$NAVHOOK_LIB" "$bk"; then
         [[ -f "$bk" ]] && mv "$bk" "$bk.$(ts)" 2>/dev/null
         cp "$NAVHOOK_LIB" "$bk" 2>/dev/null
@@ -139,7 +161,7 @@ navhook_install() {
         cp "$NAVHOOK_LIB" "$NAVHOOK_ORIG" 2>/dev/null
     fi
     if ! navhook_same "$NAVHOOK_LIB" "$bk" || ! navhook_same "$NAVHOOK_LIB" "$NAVHOOK_ORIG"; then
-        print -u2 "ERROR: nav box: could not keep a verified copy of libwatchdog.so; nothing changed"
+        print -u2 "ERROR: nav box: could not keep a verified copy of $NAVHOOK_LIBNAME; nothing changed"
         [[ $dog_new -eq 1 ]] && rm -f "$NAVHOOK_DOG" 2>/dev/null
         navhook_tidy
         return 1
@@ -158,42 +180,79 @@ navhook_install() {
         return 1
     fi
     note "replace $NAVHOOK_LIB backup=$bk"
-    print "install:           $NAVHOOK_LIB (one more dependency: dog.so; checked on this unit, taking it out gives the original back)"
+    print "install:           $NAVHOOK_LIB (one more dependency: $NAVHOOK_DEP; checked on this unit, taking it out gives the original back)"
     navhook_tidy
     return 0
+}
+
+# navhook_is_original COPY [LIB]: is COPY the navigation's own library, as the
+# helper reads it (a library that does not name dog.so and could take it)?
+# With LIB, a library on the unit that names dog.so, COPY also has to be that
+# library's original: putting the dependency into COPY gives LIB byte for
+# byte. The size says nothing here, the changed library has the original's.
+navhook_is_original() {
+    typeset rc
+    [[ -f "$1" ]] || return 1
+    "$NAVHOOK_TOOL" check "$1" $NAVHOOK_DEP >/dev/null 2>&1; rc=$?
+    [[ $rc -eq 1 ]] || return 1
+    [[ -n "${2:-}" ]] || return 0
+    rm -f "$NAVHOOK_WORK.add" 2>/dev/null
+    "$NAVHOOK_TOOL" add "$1" "$NAVHOOK_WORK.add" $NAVHOOK_DEP >/dev/null 2>&1 \
+        && navhook_same "$NAVHOOK_WORK.add" "$2"
 }
 
 # navhook_remove: takes the dependency out of the library, then removes dog.so
 # and the unit's copy of the original. Silent when nothing of the hook is on
 # the unit. 0 = nothing of it is left, 1 = something had to stay (printed).
+#
+# dog.so and the kept original go only when the library on the unit is seen
+# not to name dog.so. The helper decides that; nothing is decided by a file's
+# size or by a file not being there:
+# - the library names dog.so: the helper takes it out. If that fails, a kept
+#   copy goes back, but only one the helper proves to be this library's
+#   original (navhook_is_original with the library).
+# - the library is missing (until beta 6 this counted as clean, and dog.so and
+#   the unit's copy of the original were deleted): a kept copy that the helper
+#   reads as the navigation's own library goes back first.
+# - the helper cannot read the library, or does not run: nothing is changed
+#   and nothing is removed. dog.so does nothing without its switch.
 navhook_remove() {
-    typeset rc clean copy
+    typeset rc clean copy tool lib why
     [[ -f "$NAVHOOK_DOG" || -f "$NAVHOOK_ORIG" ]] || return 0
     clean=0
-    if [[ ! -f "$NAVHOOK_LIB" ]]; then
-        clean=1
-    elif navhook_tool; then
-        "$NAVHOOK_TOOL" check "$NAVHOOK_LIB" dog.so >/dev/null 2>&1; rc=$?
-        if [[ $rc -eq 1 ]]; then
-            clean=1
-        elif [[ $rc -eq 0 ]]; then
-            "$NAVHOOK_TOOL" remove "$NAVHOOK_LIB" "$NAVHOOK_WORK.back" dog.so >/dev/null 2>&1 \
-                && [[ "$(navhook_size "$NAVHOOK_WORK.back")" == "$(navhook_size "$NAVHOOK_LIB")" ]] \
-                && { "$NAVHOOK_TOOL" check "$NAVHOOK_WORK.back" dog.so >/dev/null 2>&1; [[ $? -eq 1 ]]; } \
-                && navhook_put "$NAVHOOK_WORK.back" "$NAVHOOK_LIB" && navhook_same "$NAVHOOK_WORK.back" "$NAVHOOK_LIB"
-            if [[ $? -eq 0 ]]; then
+    tool=0
+    navhook_tool && tool=1
+    lib=missing
+    if [[ -f "$NAVHOOK_LIB" ]]; then
+        lib=unread
+        if [[ $tool -eq 1 ]]; then
+            "$NAVHOOK_TOOL" check "$NAVHOOK_LIB" $NAVHOOK_DEP >/dev/null 2>&1; rc=$?
+            if [[ $rc -eq 1 ]]; then
                 clean=1
-                print "restore original:  $NAVHOOK_LIB (dog.so is no dependency any more)"
-                note "restore $NAVHOOK_LIB"
+            elif [[ $rc -eq 0 ]]; then
+                lib=hooked
+                "$NAVHOOK_TOOL" remove "$NAVHOOK_LIB" "$NAVHOOK_WORK.back" $NAVHOOK_DEP >/dev/null 2>&1 \
+                    && [[ "$(navhook_size "$NAVHOOK_WORK.back")" == "$(navhook_size "$NAVHOOK_LIB")" ]] \
+                    && { "$NAVHOOK_TOOL" check "$NAVHOOK_WORK.back" $NAVHOOK_DEP >/dev/null 2>&1; [[ $? -eq 1 ]]; } \
+                    && navhook_put "$NAVHOOK_WORK.back" "$NAVHOOK_LIB" && navhook_same "$NAVHOOK_WORK.back" "$NAVHOOK_LIB"
+                if [[ $? -eq 0 ]]; then
+                    clean=1
+                    print "restore original:  $NAVHOOK_LIB ($NAVHOOK_DEP is no dependency any more)"
+                    note "restore $NAVHOOK_LIB"
+                fi
             fi
         fi
     fi
-    if [[ $clean -eq 0 && -f "$NAVHOOK_LIB" ]]; then
-        # No helper, or it failed: a kept copy of the original of the same size.
-        for copy in "$NAVHOOK_ORIG" "$BACKUP_DIR/libwatchdog.so.original"; do
+    if [[ $clean -eq 0 && $tool -eq 1 && ( "$lib" == hooked || "$lib" == missing ) ]]; then
+        # A kept copy of the original, proven with the helper.
+        for copy in "$NAVHOOK_ORIG" "$BACKUP_DIR/$NAVHOOK_LIBNAME.original"; do
             [[ -f "$copy" ]] || continue
-            [[ "$(navhook_size "$copy")" == "$(navhook_size "$NAVHOOK_LIB")" ]] || continue
-            if navhook_put "$copy" "$NAVHOOK_LIB"; then
+            if [[ "$lib" == hooked ]]; then
+                navhook_is_original "$copy" "$NAVHOOK_LIB" || continue
+            else
+                navhook_is_original "$copy" || continue
+            fi
+            if navhook_put "$copy" "$NAVHOOK_LIB" && navhook_same "$copy" "$NAVHOOK_LIB"; then
                 clean=1
                 print "restore original:  $copy -> $NAVHOOK_LIB"
                 note "restore $NAVHOOK_LIB from=$copy"
@@ -202,7 +261,18 @@ navhook_remove() {
         done
     fi
     if [[ $clean -eq 0 ]]; then
-        print "nav box:           WARN could not take dog.so out of $NAVHOOK_LIB; $NAVHOOK_DOG stays (the navigation needs it to start) and does nothing without its switch"
+        if [[ "$lib" == missing ]]; then
+            why="none that the helper reads as the original"
+            [[ $tool -eq 1 ]] || why="the helper navhook/addneeded does not run"
+            print "nav box:           WARN $NAVHOOK_LIB is missing and no kept copy of it could be put back ($why); nothing removed: $NAVHOOK_DOG, $NAVHOOK_ORIG and Backup/$NAVHOOK_LIBNAME.original on the card stay"
+        else
+            why="and no kept copy is this library's original"
+            if [[ "$lib" == unread ]]; then
+                why="the helper cannot read this library; it is left as it is"
+                [[ $tool -eq 1 ]] || why="the helper navhook/addneeded does not run, and no copy is put back unchecked"
+            fi
+            print "nav box:           WARN could not take $NAVHOOK_DEP out of $NAVHOOK_LIB ($why); $NAVHOOK_DOG stays (the navigation needs it to start) and does nothing without its switch"
+        fi
         navhook_tidy
         return 1
     fi

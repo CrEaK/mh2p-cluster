@@ -28,6 +28,9 @@
  *                  (default /mnt/app/navigation/libarcore.so)
  *   CR_BOX_WAIT    box only: seconds to wait for Audi's window before ours is
  *                  made (default 180, 0 = do not wait)
+ *   CR_BOX_AS      box only: 1 = the Asian firmware's box (ALPINE's navigation,
+ *                  no libarcore): window 429x322, one colour frame, ALPINE's
+ *                  annotation (box_output.c); CR_ARCORE is not used
  *
  * Copyright (c) 2026 CrEaK (https://github.com/CrEaK). GPL-3.0-or-later.
  * Structure and EGL setup follow platform_qnx.c by LuKa (@LuKa_dev), GPL-3.0.

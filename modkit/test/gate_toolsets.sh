@@ -169,6 +169,25 @@ printf '1920x722\n' > "$SCR/fakesd/Mods/ClusterIntegration/cockpit_size.txt"; ru
 printf '1920x722\n' > "$SCR/fakesd/Mods/ClusterIntegration/cockpit_size.txt"; run >/dev/null; rm -f "$MOD_PATH/Backup/manifest.txt"; "$M" "$MOD_PATH/uninstall.sh" >/dev/null 2>&1
 [[ ! -f $DS ]] && res "I uninstall removes daemon_size without a manifest" PASS || res "I uninstall removes daemon_size" FAIL
 rm -f "$SCR/fakesd/Mods/ClusterIntegration/cockpit_size.txt"
+# Audi Q3 (software MH2p_.._AU_P....): the daemon would take the MMI screen, so
+# the installer sets 1920x722 unless the card says otherwise
+fakerel() { printf '#!/bin/sh\nprintf "%%060d%%s\\n" 0 "'"$1"'"\n' > /mnt/app/armle/usr/bin/pc; chmod 755 /mnt/app/armle/usr/bin/pc; }
+fakerel MH2p_ER_AU_P2711; out=$(run)
+[[ "$(cat $DS 2>/dev/null)" == 'xres=1920 yres=722' ]] && echo "$out" | grep -q 'cockpit size:      xres=1920 yres=722 (Audi Q3 by its software MH2p_ER_AU_P2711, cockpit_size=auto' && res "I Audi Q3 without a size on the card gets 1920x722" PASS || { res "I Audi Q3 default size" FAIL; cat $DS; echo "$out" | grep 'cockpit size'; }
+out=$(run); echo "$out" | grep -q "skip identical:    $DS" && res "I Audi Q3 default size is not rewritten" PASS || res "I Audi Q3 default size rewritten" FAIL
+printf 'cockpit_size=auto\n' > "$SCR/fakesd/Mods/ClusterIntegration/settings.txt"; out=$(run)
+[[ ! -f $DS ]] && echo "$out" | grep -q "cockpit size:      detected by the daemon (removed $DS)" && res "I Audi Q3 with cockpit_size=auto keeps the daemon's detection" PASS || { res "I Audi Q3 cockpit_size=auto" FAIL; cat $DS; echo "$out" | grep 'cockpit size'; }
+rm -f "$SCR/fakesd/Mods/ClusterIntegration/settings.txt"; printf '1280x640\n' > "$SCR/fakesd/Mods/ClusterIntegration/cockpit_size.txt"; out=$(run)
+[[ "$(cat $DS 2>/dev/null)" == 'xres=1280 yres=640' ]] && echo "$out" | grep -q 'cockpit size:      xres=1280 yres=640 (cockpit_size.txt' && res "I Audi Q3: a size on the card wins over the default" PASS || { res "I Audi Q3 size on the card" FAIL; cat $DS; }
+printf 'nonsense\n' > "$SCR/fakesd/Mods/ClusterIntegration/cockpit_size.txt"; out=$(run)
+[[ "$(cat $DS 2>/dev/null)" == 'xres=1920 yres=722' ]] && echo "$out" | grep -q 'cockpit size:      WARN cockpit_size.txt has no line like 1920x722' && res "I Audi Q3: an invalid cockpit_size.txt falls back to 1920x722" PASS || { res "I Audi Q3 invalid cockpit_size.txt" FAIL; cat $DS; }
+rm -f "$SCR/fakesd/Mods/ClusterIntegration/cockpit_size.txt"; fakerel MH2p_US_AU_P2873; out=$(run)
+[[ "$(cat $DS 2>/dev/null)" == 'xres=1920 yres=722' ]] && res "I Audi Q3 of another region (US, P2873) gets 1920x722" PASS || { res "I Audi Q3 US" FAIL; echo "$out" | grep 'cockpit size'; }
+fakerel MH2p_ER_AUG35_P2873; out=$(run)
+[[ ! -f $DS ]] && echo "$out" | grep -q "cockpit size:      detected by the daemon (removed $DS)" && res "I other Audi (AUG35): no default size, daemon detects" PASS || { res "I AUG35 no default size" FAIL; cat $DS; echo "$out" | grep 'cockpit size'; }
+# the runs above had no settings.txt, so box and head-up display were on by
+# default; switch them off again for the single-file tests below
+frun >/dev/null
 HF=/mnt/app/eso/bin/apps/cluster/hud_feed
 out=$(frun)
 echo "$out" | grep -q 'hud arrows:        OFF (trial; hud_navigation=1 in settings.txt' && [[ ! -f $HF ]] && res "I no hud_arrows.txt: head-up trial off" PASS || res "I no hud_arrows.txt" FAIL
@@ -276,8 +295,36 @@ touch "$NB"; frun >/dev/null; needs || res "Q precondition: installed again" FAI
 rm -f "$MOD_PATH/Backup/manifest.txt"; "$M" "$MOD_PATH/uninstall.sh" >/dev/null 2>&1
 cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so && ! -f $NV/libwatchdog.so.orig ]] && noswitch && res "Q uninstall: original bytes back, dog.so and switches gone (no manifest)" PASS || res "Q uninstall" FAIL
 frun >/dev/null; needs || res "Q precondition: installed a third time" FAIL
-broken; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1)
-cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so ]] && echo "$out" | grep -q "restore original:  $NV/libwatchdog.so.orig -> $NV/libwatchdog.so" && res "Q uninstall without a working helper: the kept original goes back" PASS || { res "Q uninstall without helper" FAIL; echo "$out" | grep -E 'nav box|restore'; }
+# issue 15: without the helper no copy is put back on the strength of its size (the changed library has the original's size)
+broken; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1); rc=$?
+needs && cmp -s "$MOD_PATH/navhook/dog.so" $NV/dog.so && cmp -s $NV/libwatchdog.so.orig "$SCR/wd.orig" && noswitch && echo "$out" | grep -q "nav box:           WARN could not take dog.so out of $NV/libwatchdog.so (the helper navhook/addneeded does not run, and no copy is put back unchecked)" && ! echo "$out" | grep -q 'restore original:  .*libwatchdog' && res "Q uninstall without a working helper: no copy goes back unchecked, dog.so and the kept original stay" PASS || { res "Q uninstall without helper" FAIL; echo "$out" | grep -E 'nav box|restore'; }
+[[ $rc == 5 && "$(echo "$out" | awk 'NF { l = $0 } END { print l }')" == "Done, with errors." ]] && echo "$out" | grep -q 'ERROR: uninstall incomplete, the navigation hook is still on the unit' && res "Q the hook that stayed is named at the end of the uninstall, exit 5" PASS || { res "Q hook named at the end (rc=$rc)" FAIL; echo "$out" | tail -4; }
+standin; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1); rc=$?
+[[ $rc == 0 ]] && cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so && ! -f $NV/libwatchdog.so.orig ]] && res "Q the next uninstall with the helper takes it out: original bytes back, exit 0" PASS || { res "Q next uninstall with the helper (rc=$rc)" FAIL; echo "$out" | grep -E 'nav box|restore'; }
+# the helper runs but cannot take the dependency out: a kept copy goes back only when it is this library's original
+noremove() { printf '#!/bin/sh\n[ "$1" = remove ] && exit 2\nexec %s %s/src/navhook/add_needed.py "$@"\n' "$PY" "$RABS" > "$MOD_PATH/navhook/addneeded"; }
+standin; : > "$NB"; frun >/dev/null; needs || res "Q precondition: installed for the fallback tests" FAIL
+cp $NV/libwatchdog.so "$SCR/wd.hooked"; "$PY" -c 'import sys; d = bytearray(open(sys.argv[1], "rb").read()); d[-1] ^= 255; open(sys.argv[2], "wb").write(d)' "$SCR/wd.orig" "$SCR/wd.other"
+cp "$SCR/wd.other" $NV/libwatchdog.so.orig; rm -f "$MOD_PATH/Backup"/libwatchdog.so.original*; noremove; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1)
+cmp -s $NV/libwatchdog.so "$SCR/wd.hooked" && cmp -s "$MOD_PATH/navhook/dog.so" $NV/dog.so && cmp -s $NV/libwatchdog.so.orig "$SCR/wd.other" && echo "$out" | grep -q "nav box:           WARN could not take dog.so out of $NV/libwatchdog.so (and no kept copy is this library's original)" && res "Q fallback: a library of the same size that is not this one's original does not go back" PASS || { res "Q fallback, wrong copy of the same size" FAIL; echo "$out" | grep -E 'nav box|restore'; }
+cp "$SCR/wd.hooked" $NV/libwatchdog.so.orig; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1)
+cmp -s $NV/libwatchdog.so "$SCR/wd.hooked" && [[ -f $NV/dog.so ]] && res "Q fallback: a kept copy that names dog.so itself does not go back" PASS || { res "Q fallback, hooked copy" FAIL; echo "$out" | grep -E 'nav box|restore'; }
+cp "$SCR/wd.orig" $NV/libwatchdog.so.orig; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1)
+cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so && ! -f $NV/libwatchdog.so.orig ]] && echo "$out" | grep -q "restore original:  $NV/libwatchdog.so.orig -> $NV/libwatchdog.so" && res "Q fallback: the proven original goes back, then dog.so goes" PASS || { res "Q fallback, proven original" FAIL; echo "$out" | grep -E 'nav box|restore'; }
+# libwatchdog.so is missing: not clean. The kept original goes back before dog.so and the copy are removed
+standin; frun >/dev/null; needs || res "Q precondition: installed for the missing-library tests" FAIL
+rm -f $NV/libwatchdog.so; broken; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1); rc=$?
+[[ $rc == 5 && ! -e $NV/libwatchdog.so ]] && cmp -s "$MOD_PATH/navhook/dog.so" $NV/dog.so && cmp -s $NV/libwatchdog.so.orig "$SCR/wd.orig" && cmp -s "$MOD_PATH/Backup/libwatchdog.so.original" "$SCR/wd.orig" && echo "$out" | grep -q "nav box:           WARN $NV/libwatchdog.so is missing and no kept copy of it could be put back (the helper navhook/addneeded does not run); nothing removed" && res "Q library missing, no helper: nothing removed, dog.so and both copies of the original stay" PASS || { res "Q library missing, no helper (rc=$rc)" FAIL; echo "$out" | grep -E 'nav box|restore|remove:.*navigation'; }
+standin; cp "$SCR/wd.hooked" $NV/libwatchdog.so.orig; rm -f "$MOD_PATH/Backup"/libwatchdog.so.original*; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1)
+[[ ! -e $NV/libwatchdog.so && -f $NV/dog.so && -f $NV/libwatchdog.so.orig ]] && echo "$out" | grep -q "is missing and no kept copy of it could be put back (none that the helper reads as the original)" && res "Q library missing, the only copy is not an original: nothing put back, nothing removed" PASS || { res "Q library missing, bad copy" FAIL; echo "$out" | grep -E 'nav box|restore'; }
+cp "$SCR/wd.orig" $NV/libwatchdog.so.orig; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1); rc=$?
+[[ $rc == 0 ]] && cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ -x $NV/libwatchdog.so && ! -f $NV/dog.so && ! -f $NV/libwatchdog.so.orig ]] && echo "$out" | grep -q "restore original:  $NV/libwatchdog.so.orig -> $NV/libwatchdog.so" && res "Q library missing: the kept original goes back first, then dog.so and the copy go" PASS || { res "Q library missing, restored (rc=$rc)" FAIL; echo "$out" | grep -E 'nav box|restore'; }
+# a library the helper cannot read is left alone, with everything kept
+standin; frun >/dev/null; needs || res "Q precondition: installed for the unreadable-library test" FAIL
+printf 'not a library\n' > $NV/libwatchdog.so; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1)
+[[ "$(cat $NV/libwatchdog.so)" == "not a library" && -f $NV/dog.so ]] && cmp -s $NV/libwatchdog.so.orig "$SCR/wd.orig" && echo "$out" | grep -q "(the helper cannot read this library; it is left as it is)" && res "Q a library the helper cannot read: left as it is, dog.so and the original kept" PASS || { res "Q unreadable library" FAIL; echo "$out" | grep -E 'nav box|restore'; }
+cp "$SCR/wd.orig" $NV/libwatchdog.so; "$M" "$MOD_PATH/uninstall.sh" >/dev/null 2>&1; [[ ! -f $NV/dog.so ]] || res "Q clean-up after the unreadable-library test" FAIL
+rm -f "$SCR/wd.hooked" "$SCR/wd.other"
 standin; : > "$NB"; frun >/dev/null; needs || res "Q precondition: installed a fourth time" FAIL
 broken; rm -f $NV/libwatchdog.so.orig "$MOD_PATH/Backup"/libwatchdog.so.original*; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1)
 needs && cmp -s "$MOD_PATH/navhook/dog.so" $NV/dog.so && noswitch && echo "$out" | grep -q "nav box:           WARN could not take dog.so out of $NV/libwatchdog.so" && res "Q no helper and no copy: dog.so stays with the library that needs it, switches gone" PASS || { res "Q dog.so stays" FAIL; echo "$out" | grep -E 'nav box|restore'; }
@@ -332,6 +379,53 @@ navsetup MH2p_ER_AUG35_P2718 4 47516812; touch "$NB"; standin; out=$(frun)
 echo "$out" | grep -q 'nav box:           ignored (turn_box works on Audi software P2711 and P2873 only, this is oem=AU sw=2718)' && cmp -s $NV/libwatchdog.so "$SCR/wd.orig" && [[ ! -f $NV/dog.so ]] && noswitch && res "Q another Audi software (P2718): ignored, nothing changed" PASS || { res "Q P2718 ignored" FAIL; echo "$out" | grep 'nav box'; }
 setup MH2p_ER_AUG35_P2711 aa aa "nav_box.txt"; standin; out=$(frun)
 echo "$out" | grep -q "nav box:           skipped (no navigation under $NV)" && res "Q no navigation folder: skipped" PASS || { res "Q no navigation folder" FAIL; echo "$out" | grep 'nav box'; }
+# The Asian firmware (issue 23): ALPINE's navigation, no libwatchdog.so; blog.so goes into lib/ and is one
+# more dependency of lib/liblog.so, the build is told by the size of lib/navi_hmi_t.so.
+LL=$NV/lib/liblog.so
+asetup() { # $1 spare slots  $2 size of navi_hmi_t.so
+  setup MH2p_AS_AUG35_P2873 aa aa ""; mkdir -p $NV/lib; "$PY" "$RABS/modkit/test/fake_watchdog.py" $LL "$1" liblog.so; chmod 755 $LL
+  "$PY" -c 'import sys; open(sys.argv[1], "wb").truncate(int(sys.argv[2]))' $NV/lib/navi_hmi_t.so "$2"; printf '#! /bin/ksh\n' > $NV/navStartup; cp $LL "$SCR/ll.orig"
+}
+aneeds() { "$PY" "$RABS/src/navhook/add_needed.py" check $LL blog.so >/dev/null 2>&1; }
+asetup 4 2690244; touch "$NB"; standin; out=$(frun)
+echo "$out" | grep -q 'nav box:           ON (trial' && aneeds && cmp -s "$MOD_PATH/navhook/blog.so" $NV/lib/blog.so && [[ -f $AC/komo_feed && -f $AC/komo_show && -f $AC/komo_hook && ! -f $NV/dog.so && ! -f $NV/libwatchdog.so ]] && res "Q AS firmware: blog.so in lib/ and named by liblog.so, switches set" PASS || { res "Q AS installed" FAIL; echo "$out" | grep -E 'nav box|ERROR'; }
+cmp -s $LL.orig "$SCR/ll.orig" && cmp -s "$MOD_PATH/Backup/liblog.so.original" "$SCR/ll.orig" && grep -q "replace $LL backup=$MOD_PATH/Backup/liblog.so.original" "$MOD_PATH/Backup/manifest.txt" && grep -q "add $NV/lib/blog.so" "$MOD_PATH/Backup/manifest.txt" && res "Q AS: original kept next to the library and on the card, recorded" PASS || res "Q AS original kept" FAIL
+[[ "$(ls -l $LL | awk '{print $5}')" == "$(ls -l "$SCR/ll.orig" | awk '{print $5}')" && -x $LL && -x $NV/lib/blog.so ]] && res "Q AS: same size, both readable and executable" PASS || res "Q AS size and mode" FAIL
+cp $LL "$SCR/ll.patched"; out=$(frun)
+echo "$out" | grep -q 'nav box:           liblog.so names blog.so already' && cmp -s $LL "$SCR/ll.patched" && res "Q AS: second run changes nothing" PASS || { res "Q AS second run" FAIL; echo "$out" | grep -E 'nav box|blog'; }
+rm -f "$NB"; out=$(frun)
+cmp -s $LL "$SCR/ll.orig" && [[ ! -f $NV/lib/blog.so && ! -f $LL.orig ]] && noswitch && echo "$out" | grep -q "restore original:  $LL" && res "Q AS without nav_box.txt: original bytes back, blog.so and switches gone" PASS || { res "Q AS removed" FAIL; echo "$out" | grep -E 'nav box|restore|blog'; }
+touch "$NB"; frun >/dev/null; rm -f "$MOD_PATH/Backup/manifest.txt"; "$M" "$MOD_PATH/uninstall.sh" >/dev/null 2>&1
+cmp -s $LL "$SCR/ll.orig" && [[ ! -f $NV/lib/blog.so && ! -f $LL.orig ]] && noswitch && res "Q AS uninstall: original bytes back, blog.so and switches gone" PASS || res "Q AS uninstall" FAIL
+# liblog.so missing: the checks of issue 15 with the names of the AS variant. Without the helper nothing is
+# removed; with it the kept original goes back first, then blog.so and the copy go.
+standin; touch "$NB"; frun >/dev/null; aneeds || res "Q precondition: AS installed for the missing-library tests" FAIL
+rm -f $LL; broken; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1); rc=$?
+[[ $rc == 5 && ! -e $LL && -f $NV/lib/blog.so ]] && cmp -s $LL.orig "$SCR/ll.orig" && echo "$out" | grep -q "nav box:           WARN $LL is missing and no kept copy of it could be put back (the helper navhook/addneeded does not run); nothing removed: $NV/lib/blog.so, $LL.orig and Backup/liblog.so.original on the card stay" && res "Q AS library missing, no helper: nothing removed, blog.so and the original stay" PASS || { res "Q AS library missing, no helper (rc=$rc)" FAIL; echo "$out" | grep -E 'nav box|restore'; }
+standin; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1); rc=$?
+[[ $rc == 0 && -x $LL && ! -f $NV/lib/blog.so && ! -f $LL.orig ]] && cmp -s $LL "$SCR/ll.orig" && echo "$out" | grep -q "restore original:  $LL.orig -> $LL" && res "Q AS library missing: the kept original goes back first, then blog.so and the copy go" PASS || { res "Q AS library missing, restored (rc=$rc)" FAIL; echo "$out" | grep -E 'nav box|restore'; }
+asetup 4 2690000; touch "$NB"; standin; out=$(frun)
+echo "$out" | grep -q 'nav box:           skipped (the navigation program is none of the builds the hook was written for: 2690000 bytes, known are 2690244' && cmp -s $LL "$SCR/ll.orig" && [[ ! -f $NV/lib/blog.so ]] && noswitch && res "Q AS with another navi_hmi_t.so: skipped, nothing changed" PASS || { res "Q AS another build" FAIL; echo "$out" | grep 'nav box'; }
+# The turn animation on the Asian firmware: ALPINE's box format in the renderer (turn_anim.sh), the box window
+# renamed by blog.so; only with the box and the navigation build blog.so knows (BoxAsTest, 2026-12-15).
+TA=$AC/turn_anim; SFA="$SCR/fakesd/Mods/ClusterIntegration/settings.txt"
+asetup 4 2690244; touch "$NB"; standin; out=$(frun)
+[[ "$(cat $TA 2>/dev/null)" == 300 && -x $AC/maneuver_render && -x $AC/turn_anim.sh && -f $AC/komo_rename && -f $NV/lib/blog.so ]] && echo "$out" | grep -q 'turn animation:    ON from 300 m (trial, Asian firmware: in the cockpit box, not on the head-up display' && echo "$out" | grep -q "window names:      ON (trial; ALPINE's box window is named A20" && res "Q AS: the turn animation is on with the box, ALPINE's window renamed" PASS || { res "Q AS turn animation" FAIL; ls $AC; echo "$out" | grep -E 'turn animation|window names|nav box'; }
+touch "$HA"; out=$(frun)
+echo "$out" | grep -q 'hud scene:         not yet on the Asian firmware (the hook blog.so handles the cockpit box only' && ! echo "$out" | grep -q 'hud scene:         ON' && res "Q AS with hud_arrows.txt: no head-up display arrow promised" PASS || { res "Q AS hud scene line" FAIL; echo "$out" | grep 'hud scene'; }
+rm -f "$NB"; out=$(frun)
+[[ ! -f $TA && ! -f $AC/maneuver_render && ! -f $AC/komo_rename ]] && echo "$out" | grep -q 'turn animation:    OFF (Asian firmware: the animation is shown in the cockpit box only, and turn_box=0)' && res "Q AS without the box: no turn animation, said so" PASS || { res "Q AS animation without the box" FAIL; ls $AC; echo "$out" | grep -E 'turn animation|window names'; }
+rm -f "$HA"
+asetup 4 2690000; touch "$NB"; standin; out=$(frun)
+[[ ! -f $TA && ! -f $AC/maneuver_render && ! -f $AC/komo_rename ]] && echo "$out" | grep -q 'turn animation:    OFF (Asian firmware: the navigation is not the build the hook was written for, 2690000 bytes)' && res "Q AS with another navi_hmi_t.so: no turn animation, said so" PASS || { res "Q AS animation, another build" FAIL; echo "$out" | grep 'turn animation'; }
+printf 'turn_box=1
+turn_animation=1
+' > "$SFA"; out=$(run)
+[[ ! -f $TA ]] && echo "$out" | grep -q 'turn animation:    ignored (Asian firmware: the navigation is not the build the hook was written for, 2690000 bytes)' && res "Q AS, turn_animation=1 with another build: ignored" PASS || { res "Q AS animation asked, another build" FAIL; echo "$out" | grep 'turn animation'; }
+asetup 4 2690244; standin; printf 'turn_animation=0
+' > "$SFA"; out=$(run)
+[[ ! -f $TA && ! -f $AC/maneuver_render && ! -f $AC/komo_rename && -f $NV/lib/blog.so ]] && echo "$out" | grep -q 'turn animation:    OFF (turn_animation=0 in settings.txt)' && res "Q AS turn_animation=0: the box stays, no animation, no rename" PASS || { res "Q AS turn_animation=0" FAIL; ls $AC; echo "$out" | grep -E 'turn animation|window names'; }
+rm -f "$SCR/ll.orig" "$SCR/ll.patched"
 rm -rf /mnt/app /fs /ifs "$SCR/jarsrc" "$SCR/wd.orig" "$SCR/wd.patched" /tmp/gal_preload.log
 echo "=== S: settings.txt: one file for the switches and the CarPlay map; the single files count where it is silent"
 SD="$SCR/fakesd/Mods/ClusterIntegration"; SF="$SD/settings.txt"; SC=$AC/altscreen.conf; DS=$AC/daemon_size
@@ -432,9 +526,30 @@ printf 'carplay_park_sensors=0\n' > "$SF"; out=$(run)
 [[ ! -f $AM && ! -f $PJ ]] && echo "$out" | grep -q 'park camera:       ignored (park_auto_camera needs carplay_park_sensors=1 and its jar)' && echo "$out" | grep -q "park camera:       OFF (removed $AM)" && res "S automatic camera without the parking rule: refused, marker removed" PASS || { res "S automatic camera without the rule" FAIL; echo "$out" | grep 'park'; }
 printf 'park_auto_camera=1\n' > "$SF"; out=$(run)
 [[ -f $AM && -f $PJ ]] || res "S precondition: automatic camera back on" FAIL
-rm -f "$SD/park_sensors.txt" "$SD/park_auto_camera.txt" "$MOD_PATH/Backup/manifest.txt"; "$M" "$MOD_PATH/uninstall.sh" >/dev/null 2>&1
+# park_reverse_view: a marker next to the daemon, only with the parking jar
+RV=/mnt/app/eso/bin/apps/cluster/park_reverse_view
+[[ ! -f $RV ]] && echo "$out" | grep -q 'park rear view:    ON with the automatic camera' && res "S rear view comes with the automatic camera, no marker of its own" PASS || { res "S rear view with the automatic camera" FAIL; echo "$out" | grep 'park rear view'; }
+printf 'park_auto_camera=0\n' > "$SF"; out=$(run)
+[[ ! -f $RV ]] && echo "$out" | grep -q 'park rear view:    OFF (park_reverse_view=1 switches to the rear view' && res "S rear view in reverse gear off by default: said so, no marker" PASS || { res "S rear view default" FAIL; echo "$out" | grep 'park rear view'; }
+printf 'park_auto_camera=1\npark_reverse_view=1\n' > "$SF"; out=$(run)
+[[ -f $RV && -f $AM && -f $PJ ]] && echo "$out" | grep -q 'park rear view:    ON (rear view when reverse gear' && res "S park_reverse_view=1: marker installed next to the automatic camera" PASS || { res "S park_reverse_view=1" FAIL; echo "$out" | grep 'park'; }
+out=$(run)
+[[ -f $RV ]] && echo "$out" | grep -q 'park rear view:    ON (rear view' && res "S rear view kept on the next run" PASS || { res "S rear view next run" FAIL; echo "$out" | grep 'park rear view'; }
+printf 'park_auto_camera=1\npark_reverse_view=0\n' > "$SF"; out=$(run)
+[[ ! -f $RV && -f $AM && -f $PJ ]] && echo "$out" | grep -q 'park rear view:    ON with the automatic camera' && res "S park_reverse_view=0 with the automatic camera: marker removed, the rear view still comes with the camera" PASS || { res "S park_reverse_view=0" FAIL; echo "$out" | grep 'park'; }
+printf 'park_auto_camera=0\npark_reverse_view=1\n' > "$SF"; out=$(run)
+printf 'park_auto_camera=0\npark_reverse_view=0\n' > "$SF"; out=$(run)
+[[ ! -f $RV && ! -f $AM && -f $PJ ]] && echo "$out" | grep -q "park rear view:    OFF (removed $RV)" && res "S park_reverse_view=0 without the automatic camera: marker removed, jar stays" PASS || { res "S park_reverse_view=0 alone" FAIL; echo "$out" | grep 'park'; }
+printf 'park_auto_camera=1\n' > "$SF"; touch "$SD/park_reverse_view.txt"; out=$(run)
+[[ -f $RV ]] && echo "$out" | grep -q 'park rear view:    ON (rear view' && res "S park_reverse_view.txt on the card counts like the key" PASS || { res "S park_reverse_view.txt" FAIL; echo "$out" | grep 'park rear view'; }
+printf 'carplay_park_sensors=0\n' > "$SF"; out=$(run)
+[[ ! -f $RV && ! -f $PJ ]] && echo "$out" | grep -q 'park rear view:    ignored (park_reverse_view needs carplay_park_sensors=1 and its jar)' && echo "$out" | grep -q "park rear view:    OFF (removed $RV)" && res "S rear view without the parking rule: refused, marker removed" PASS || { res "S rear view without the rule" FAIL; echo "$out" | grep 'park'; }
+printf 'park_auto_camera=1\n' > "$SF"; out=$(run)
+[[ -f $RV && -f $AM && -f $PJ ]] || res "S precondition: rear view back on" FAIL
+rm -f "$SD/park_sensors.txt" "$SD/park_auto_camera.txt" "$SD/park_reverse_view.txt" "$MOD_PATH/Backup/manifest.txt"; "$M" "$MOD_PATH/uninstall.sh" >/dev/null 2>&1
 [[ ! -f $PJ ]] && res "S uninstall removes the parking jar (no manifest)" PASS || res "S uninstall parking jar" FAIL
 [[ ! -f $AM ]] && res "S uninstall removes the automatic camera marker" PASS || res "S uninstall automatic camera marker" FAIL
+[[ ! -f $RV ]] && res "S uninstall removes the rear view marker" PASS || res "S uninstall rear view marker" FAIL
 # carplay_phone: its own jar next to the Audi JAR, on by default on P2711/P2873 only
 FJ=/mnt/app/eso/hmi/lsd/jars/ClusterIntegration_Phone.jar
 rm -f "$SF"; out=$(run)
@@ -449,6 +564,101 @@ printf 'carplay_phone=1\n' > "$SF"; out=$(run)
 echo "$out" | grep -q 'carplay phone:     ignored (carplay_phone works on Audi software P2711 and P2873 only, this is oem=AU sw=2718)' && [[ ! -f $FJ ]] && res "S carplay_phone=1 on another Audi software: ignored, no jar" PASS || { res "S phone on P2718" FAIL; echo "$out" | grep 'carplay phone'; }
 rm -f "$SF"
 rm -rf /mnt/app /fs /ifs "$SCR/jarsrc" "$SCR/wd.orig" /tmp/gal_preload.log /tmp/settings_pwn
+echo "=== T: gal and dio_manager (issue 15): the wrapper is renamed in, an existing .real is checked, failures are named at the end"
+AP=/mnt/app/eso/bin/apps; SMGT=/mnt/app/eso/bin/servicemgrmibhigh; RK="$(command -v mksh)"
+elf() { printf '\177ELF%s\n' "$2" > "$1"; chmod 755 "$1"; }   # a file that starts like a program
+# faultdir: this toolset's commands once more; faultcmd NAME BODY puts a stand-in in place of one ($REAL is the toolset's own)
+faultdir() { rm -rf "$SCR/faultbin"; mkdir -p "$SCR/faultbin"; cp -P "$SCR/qnxbin_$TS"/* "$SCR/faultbin/"; }
+faultcmd() { rm -f "$SCR/faultbin/$1"; printf '#!/bin/bash\nREAL=%s\n%s\n' "$SCR/qnxbin_$TS/$1" "$2" > "$SCR/faultbin/$1"; chmod 755 "$SCR/faultbin/$1"; }
+frunf() { env PATH="$SCR/faultbin:$SCR/stubs" "$RK" "$MOD_PATH/$1" 2>&1; }
+lastline() { echo "$1" | awk 'NF { l = $0 } END { print l }'; }
+setup MH2p_ER_AUG35_P2873 none none ""; BK="$MOD_PATH/Backup"; WL="$SCR/window.log"; rm -f "$WL"
+# every cp, mv and rm of the run looks whether gal is at its place afterwards: the program (GALBIN, later gal.newfw) or a complete wrapper
+WATCH='"$REAL" "$@"; rc=$?; g=/mnt/app/eso/bin/apps/gal; if [[ ! -s $g ]]; then echo "no gal after: $*" >> '"$WL"'; elif [[ "$(/usr/bin/cat $g)" != GALBIN ]] && ! /usr/bin/cmp -s $g '"$MOD_PATH"'/gal && ! /usr/bin/cmp -s $g '"$SCR"'/gal.oldwrap && ! /usr/bin/cmp -s $g '"$SCR"'/gal.newfw; then echo "half a gal after: $*" >> '"$WL"'; fi; exit $rc'
+faultdir; faultcmd cp "$WATCH"; faultcmd mv "$WATCH"; faultcmd rm "$WATCH"; out=$(frunf install.sh); rc=$?
+[[ $rc == 0 && ! -s "$WL" ]] && res "T install: gal is the program or the complete wrapper after every cp, mv and rm" PASS || { res "T install: gal never missing" "FAIL (rc=$rc)"; cat "$WL" 2>/dev/null; }
+[[ "$(head -1 $AP/gal)" == '#!/bin/ksh' && "$(cat $AP/gal.real)" == GALBIN && -x $AP/gal && -x $AP/gal.real ]] && cmp -s $AP/gal "$MOD_PATH/gal" && [[ "$(ls -l $AP/gal.real | awk '{print $1, $3, $4}')" == "-rwxr-xr-x root root" ]] && res "T install: wrapper at gal, the program as gal.real with its mode and owner" PASS || { res "T install: wrapper and gal.real" FAIL; ls -l $AP; }
+ls $AP/*.new >/dev/null 2>&1 && res "T install: no .new work file left" FAIL || res "T install: no .new work file left" PASS
+echo "$out" | grep -q "preserve original: $AP/gal -> $AP/gal.real (a verified copy" && echo "$out" | grep -q "install wrapper:   $AP/gal" && grep -q "swap $AP/gal original=$AP/gal.real backup=" "$BK/manifest.txt" && [[ "$(cat "$BK/gal.real")" == GALBIN && "$(lastline "$out")" == "Done." ]] && res "T install: logged, recorded, copy on the card, ends with Done." PASS || { res "T install: log and manifest" FAIL; echo "$out" | grep -E 'preserve|wrapper|Done'; }
+cp "$MOD_PATH/gal" "$SCR/gal.oldwrap"; printf '# a newer wrapper\n' >> "$MOD_PATH/gal"; rm -f "$WL"; out=$(frunf install.sh)
+cmp -s $AP/gal "$MOD_PATH/gal" && [[ ! -s "$WL" && "$(cat $AP/gal.real)" == GALBIN ]] && echo "$out" | grep -q "refresh wrapper:   $AP/gal" && ! ls $AP/*.new >/dev/null 2>&1 && res "T a changed wrapper is renamed in as well, gal.real untouched" PASS || { res "T refresh wrapper" FAIL; cat "$WL" 2>/dev/null; echo "$out" | grep -E 'wrapper'; }
+rm -f "$WL"; out=$(frunf uninstall.sh); rc=$?
+[[ $rc == 0 && ! -s "$WL" && "$(cat $AP/gal)" == GALBIN && ! -e $AP/gal.real && "$(lastline "$out")" == "Done." ]] && res "T uninstall: gal never missing, the program back, ends with Done. and exit 0" PASS || { res "T uninstall: gal never missing" "FAIL (rc=$rc)"; cat "$WL" 2>/dev/null; echo "$out" | tail -3; }
+# the rename of the wrapper fails: a stock unit again, and the log says so at its end
+faultdir; faultcmd mv 'for a in "$@"; do d="$a"; done; [[ "$d" == /mnt/app/eso/bin/apps/gal ]] && exit 1; exec "$REAL" "$@"'
+out=$(frunf install.sh); rc=$?
+[[ $rc == 5 && "$(cat $AP/gal)" == GALBIN && ! -e $AP/gal.real ]] && ! ls $AP/*.new >/dev/null 2>&1 && echo "$out" | grep -q 'ERROR: install wrapper failed' && echo "$out" | grep -q 'ERROR: install incomplete, the wrapper is not in place for: gal ' && [[ "$(lastline "$out")" == "Done, with errors." ]] && res "T install, rename fails: gal still the program, no gal.real, named at the end, exit 5" PASS || { res "T install, rename fails" "FAIL (rc=$rc)"; ls -l $AP; echo "$out" | grep -E 'ERROR|Done'; }
+# the copy to gal.real fails (a full /mnt/app): nothing changed
+faultdir; faultcmd cp 'for a in "$@"; do d="$a"; done; [[ "$d" == /mnt/app/eso/bin/apps/gal.real.new ]] && exit 1; exec "$REAL" "$@"'
+out=$(frunf install.sh); rc=$?
+[[ $rc == 5 && "$(cat $AP/gal)" == GALBIN && ! -e $AP/gal.real ]] && ! ls $AP/*.new >/dev/null 2>&1 && echo "$out" | grep -q "ERROR: could not copy $AP/gal to $AP/gal.real.new" && [[ "$(lastline "$out")" == "Done, with errors." ]] && res "T install, the copy to gal.real fails: nothing changed at gal, exit 5" PASS || { res "T install, copy fails" "FAIL (rc=$rc)"; ls -l $AP; echo "$out" | grep -E 'ERROR|Done'; }
+out=$(run); rc=$?
+[[ $rc == 0 && "$(head -1 $AP/gal)" == '#!/bin/ksh' && "$(cat $AP/gal.real)" == GALBIN ]] && res "T the next run without the fault installs" PASS || res "T next run installs (rc=$rc)" FAIL
+# uninstall, the rename back fails: the wrapper stays whole with gal.real, and the end of the log names gal
+faultdir; faultcmd mv 'for a in "$@"; do d="$a"; done; [[ "$d" == /mnt/app/eso/bin/apps/gal ]] && exit 1; exec "$REAL" "$@"'
+out=$(frunf uninstall.sh); rc=$?
+[[ $rc == 5 && "$(cat $AP/gal.real)" == GALBIN ]] && cmp -s $AP/gal "$MOD_PATH/gal" && echo "$out" | grep -q 'ERROR: mv gal.real -> gal failed; the wrapper stays' && echo "$out" | grep -q 'ERROR: uninstall incomplete, not restored: gal ' && [[ "$(lastline "$out")" == "Done, with errors." ]] && ! echo "$out" | grep -q '^Done\.$' && res "T uninstall, rename fails: wrapper and gal.real stay, named at the end, no bare Done., exit 5" PASS || { res "T uninstall, rename fails" "FAIL (rc=$rc)"; ls -l $AP; echo "$out" | grep -E 'ERROR|Done'; }
+out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1); rc=$?
+[[ $rc == 0 && "$(cat $AP/gal)" == GALBIN && ! -e $AP/gal.real && "$(lastline "$out")" == "Done." ]] && res "T the next uninstall finishes: exit 0 and Done." PASS || res "T next uninstall (rc=$rc)" FAIL
+# an install that was cut short after the copy: gal.real is there, gal is still the same program
+setup MH2p_ER_AUG35_P2873 none none ""; BK="$MOD_PATH/Backup"; cp -p $AP/gal $AP/gal.real; out=$(run); rc=$?
+[[ $rc == 0 && "$(head -1 $AP/gal)" == '#!/bin/ksh' && "$(cat $AP/gal.real)" == GALBIN ]] && echo "$out" | grep -q "resume install:    $AP/gal.real is the unit's program already" && res "T resume: gal.real next to the same program, the wrapper goes in" PASS || { res "T resume" "FAIL (rc=$rc)"; echo "$out" | grep -E 'resume|wrapper|ERROR'; }
+# the state the old order could leave: gal.real there, nothing at gal
+"$M" "$MOD_PATH/uninstall.sh" >/dev/null 2>&1; mv $AP/gal $AP/gal.real; out=$(run); rc=$?
+[[ $rc == 0 && "$(head -1 $AP/gal)" == '#!/bin/ksh' && "$(cat $AP/gal.real)" == GALBIN ]] && echo "$out" | grep -q 'resume install:' && res "T resume: gal.real and nothing at gal, the wrapper goes in" PASS || { res "T resume without gal" "FAIL (rc=$rc)"; echo "$out" | grep -E 'resume|wrapper|ERROR'; }
+"$M" "$MOD_PATH/uninstall.sh" >/dev/null 2>&1; cp -p $AP/gal $AP/gal.real; out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1); rc=$?
+[[ $rc == 0 && "$(cat $AP/gal)" == GALBIN && ! -e $AP/gal.real ]] && echo "$out" | grep -q "restore original:  $AP/gal is the unit's program already, removed the copy $AP/gal.real" && res "T uninstall after a cut-short install: the copy gal.real goes, gal stays" PASS || { res "T uninstall resume" "FAIL (rc=$rc)"; echo "$out" | grep -E 'restore|ERROR'; }
+# a firmware update replaced gal and left the mod's gal.real: the old one must not count as the original, and nobody has to clear it by hand
+run >/dev/null; elf $AP/gal "program of a newer firmware"; cp -p $AP/gal "$SCR/gal.newfw"; rm -f "$WL"
+faultdir; faultcmd cp "$WATCH"; faultcmd mv "$WATCH"; faultcmd rm "$WATCH"; out=$(frunf install.sh); rc=$?
+[[ $rc == 0 && ! -s "$WL" && "$(head -1 $AP/gal)" == '#!/bin/ksh' ]] && cmp -s $AP/gal.real "$SCR/gal.newfw" && cmp -s "$BK/gal.real" "$SCR/gal.newfw" && [[ "$(cat "$BK"/gal.real.stale.*)" == GALBIN ]] && res "T newer program at gal: it becomes gal.real, the old gal.real goes to the card, gal never missing" PASS || { res "T newer program at gal" "FAIL (rc=$rc)"; cat "$WL" 2>/dev/null; ls -l $AP "$BK"; echo "$out" | grep -E 'wrapper|remove:|ERROR'; }
+echo "$out" | grep -q "wrapper check:     $AP/gal is a program that differs from $AP/gal.real" && echo "$out" | grep -q "remove:            $AP/gal.real -> $BK/gal.real.stale." && grep -q "remove $AP/gal.real backup=$BK/gal.real.stale." "$BK/manifest.txt" && [[ "$(lastline "$out")" == "Done." ]] && res "T newer program at gal: said in the log and recorded" PASS || { res "T newer program, log" FAIL; echo "$out" | grep -E 'wrapper check|remove:|Done'; }
+# the same state in the uninstaller: the newer program stays, the old gal.real goes to the card
+"$M" "$MOD_PATH/uninstall.sh" >/dev/null 2>&1; rm -f "$BK"/gal.real.stale.*; printf 'GALBIN\n' > $AP/gal.real; chmod 755 $AP/gal.real
+out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1); rc=$?
+[[ $rc == 0 && ! -e $AP/gal.real ]] && cmp -s $AP/gal "$SCR/gal.newfw" && [[ "$(cat "$BK"/gal.real.stale.*)" == GALBIN ]] && echo "$out" | grep -q "keep program:      $AP/gal is not our wrapper and differs from $AP/gal.real" && [[ "$(lastline "$out")" == "Done." ]] && res "T uninstall with a newer program at gal: it stays, the old gal.real goes to the card" PASS || { res "T uninstall, newer program" "FAIL (rc=$rc)"; ls -l $AP "$BK"; echo "$out" | grep -E 'keep|restore|ERROR|Done'; }
+# the old gal.real cannot be copied to the card: both stay, the wrapper does not go in, and the end of the log says so
+printf 'GALBIN\n' > $AP/gal.real; chmod 755 $AP/gal.real
+faultdir; faultcmd cp 'for a in "$@"; do d="$a"; done; case "$d" in */Backup/gal.real.stale.*) exit 1 ;; esac; exec "$REAL" "$@"'
+out=$(frunf install.sh); rc=$?
+[[ $rc == 5 && "$(cat $AP/gal.real)" == GALBIN ]] && cmp -s $AP/gal "$SCR/gal.newfw" && echo "$out" | grep -q "ERROR: could not copy the old $AP/gal.real to" && [[ "$(lastline "$out")" == "Done, with errors." ]] && res "T newer program, the card takes no copy of the old gal.real: both left, exit 5" PASS || { res "T newer program, no copy" "FAIL (rc=$rc)"; ls -l $AP; echo "$out" | grep -E 'ERROR|Done'; }
+out=$(run); rc=$?
+[[ $rc == 0 && "$(head -1 $AP/gal)" == '#!/bin/ksh' ]] && cmp -s $AP/gal.real "$SCR/gal.newfw" && cmp -s "$BK/gal.real" "$SCR/gal.newfw" && res "T the next run takes the newer program as gal.real" PASS || { res "T next run after the failed copy" "FAIL (rc=$rc)"; echo "$out" | grep -E 'ERROR|wrapper'; }
+# the wrapper without its original: it must not be taken for the original (it would start itself, and replace the copy on the card)
+rm -f $AP/gal.real; cp -p $AP/gal "$SCR/gal.wrapper"; out=$(run); rc=$?
+[[ $rc == 4 && ! -e $AP/gal.real ]] && cmp -s $AP/gal "$SCR/gal.wrapper" && cmp -s "$BK/gal.real" "$SCR/gal.newfw" && echo "$out" | grep -q "ERROR: $AP/gal is the mod's wrapper, but the original it starts (gal.real) is missing" && res "T orphan: the wrapper without gal.real stops the installer, the copy on the card is not overwritten" PASS || { res "T orphan" "FAIL (rc=$rc)"; echo "$out" | grep -E 'ERROR'; }
+out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1); rc=$?
+[[ $rc == 0 ]] && cmp -s $AP/gal "$SCR/gal.newfw" && [[ -x $AP/gal ]] && ! ls $AP/*.new >/dev/null 2>&1 && echo "$out" | grep -q "restore original:  $BK/gal.real -> $AP/gal (from SD backup)" && res "T orphan, uninstall: the program comes back from the card, renamed in" PASS || { res "T orphan, uninstall" "FAIL (rc=$rc)"; echo "$out" | grep -E 'restore|ERROR'; }
+# something at gal that is neither the wrapper nor a program, next to a gal.real: the installer stops before any change
+run >/dev/null; printf '#!/bin/sh\n# the script of another mod\n' > $AP/gal; n1=$(wc -l < "$BK/manifest.txt"); t1=$(cd /mnt/app && find . -type f | sort | xargs cksum | cksum)
+out=$(run); rc=$?; t2=$(cd /mnt/app && find . -type f | sort | xargs cksum | cksum)
+[[ $rc == 4 && "$t1" == "$t2" && "$n1" == "$(wc -l < "$BK/manifest.txt")" ]] && echo "$out" | grep -q "ERROR: $AP/gal is neither the mod's wrapper nor a program, and it differs from $AP/gal.real, the original the mod saved earlier. Aborting before any change." && ! echo "$out" | grep -q 'Slaying' && res "T conflict: an unknown file at gal next to gal.real stops the installer before any change" PASS || { res "T conflict" "FAIL (rc=$rc)"; echo "$out" | grep -E 'ERROR|Slaying'; }
+# the uninstaller there: nothing is overwritten, and it is said
+out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1); rc=$?
+[[ $rc == 5 && "$(head -1 $AP/gal)" == '#!/bin/sh' ]] && cmp -s $AP/gal.real "$SCR/gal.newfw" && echo "$out" | grep -q "ERROR: $AP/gal is neither our wrapper nor a program" && echo "$out" | grep -q 'ERROR: uninstall incomplete, not restored: gal ' && [[ "$(lastline "$out")" == "Done, with errors." ]] && res "T uninstall, an unknown file at gal: both left, named at the end, exit 5" PASS || { res "T uninstall, unknown file at gal" "FAIL (rc=$rc)"; echo "$out" | grep -E 'ERROR|Done'; }
+# a unit where dd shows no first bytes: no check, and an existing .real counts as before
+setup MH2p_ER_AUG35_P2873 none none ""; faultdir; faultcmd dd 'exit 1'; elf $SMGT "start program"; out=$(frunf install.sh); rc=$?
+[[ $rc == 0 && "$(cat $AP/gal.real)" == GALBIN ]] && cmp -s $AP/gal "$MOD_PATH/gal" && echo "$out" | grep -q 'wrapper check:     skipped (dd does not read' && echo "$out" | grep -q 'modkit boot:       skipped (dd does not read' && res "T no dd: both checks say skipped, the install goes through" PASS || { res "T no dd, install" "FAIL (rc=$rc)"; echo "$out" | grep -E 'skipped|ERROR'; }
+out=$(frunf uninstall.sh); rc=$?
+[[ $rc == 0 && "$(cat $AP/gal)" == GALBIN && ! -e $AP/gal.real ]] && echo "$out" | grep -q 'wrapper check:     skipped' && res "T no dd: uninstall puts gal.real back as before" PASS || { res "T no dd, uninstall" "FAIL (rc=$rc)"; echo "$out" | grep -E 'skipped|restore|ERROR'; }
+# the ModKit's start at boot. Another patch's start script: Android Auto goes in, the CarPlay map and the turn animation stay out
+setup MH2p_ER_AUG35_P2873 none none "enable_carplay_altscreen.txt"; BK="$MOD_PATH/Backup"; AC=$AP/cluster
+printf '#!/bin/sh\n# [q3team]\n/eso/bin/servicemgrmibhigh99 &\n' > $SMGT; elf ${SMGT}99 "the unit's start program"; h1=$(cat $SMGT ${SMGT}99 | cksum)
+out=$(run); rc=$?; h2=$(cat $SMGT ${SMGT}99 | cksum)
+[[ $rc == 0 && "$h1" == "$h2" && ! -e ${SMGT}0 && "$(head -1 $AP/gal)" == '#!/bin/ksh' && "$(cat $AP/gal.real)" == GALBIN && -f $AC/cluster && -f $AC/gal_cluster.so && -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_Navigation.jar && "$(lastline "$out")" == "Done." ]] && res "T no boot part (another patch's start script): Android Auto is installed, the start script untouched" PASS || { res "T no boot part, Android Auto" "FAIL (rc=$rc)"; echo "$out" | grep -E 'modkit boot|ERROR|Done'; }
+[[ ! -e $AC/altscreen.so && ! -e $AC/altscreen_pf.sh && ! -e $AP/dio_manager.real && "$(cat $AP/dio_manager)" == DIOBIN && ! -e $AC/carplay_phone.so && ! -e $AC/carplay_turns ]] && echo "$out" | grep -q 'carplay altscreen: ignored (the ModKit has no start at boot on this unit' && echo "$out" | grep -q 'carplay altscreen: OFF (the ModKit has no start at boot on this unit)' && res "T no boot part: the CarPlay map stays out, dio_manager stays the unit's" PASS || { res "T no boot part, CarPlay map" FAIL; ls $AC $AP; echo "$out" | grep -E 'carplay'; }
+[[ ! -e $AC/maneuver_render && ! -e $AC/turn_anim && ! -e $AC/turn_anim.sh && ! -e $AC/komo_rename ]] && echo "$out" | grep -q 'turn animation:    OFF (the ModKit has no start at boot on this unit: nothing would start the renderer)' && res "T no boot part: the turn animation stays out" PASS || { res "T no boot part, animation" FAIL; echo "$out" | grep -E 'turn animation|window names'; }
+echo "$out" | grep -q 'modkit boot:       WARN .*unknown patch state' && echo "$out" | grep -q "modkit boot:       the original start program seems to be ${SMGT}99 (left alone)" && echo "$out" | grep -q 'modkit boot:       without the boot part nothing starts the cluster daemon and the turn animation when the unit starts. Android Auto is installed as usual' && ! echo "$out" | grep 'modkit boot' | grep -q -i -w 'port' && res "T no boot part: said with its consequence, the reason is the daemon, not the port" PASS || { res "T no boot part, lines" FAIL; echo "$out" | grep 'modkit boot'; }
+printf 'turn_animation=1\n' > "$SCR/fakesd/Mods/ClusterIntegration/settings.txt"; out=$(run); rm -f "$SCR/fakesd/Mods/ClusterIntegration/settings.txt"
+echo "$out" | grep -q 'turn animation:    ignored (the ModKit has no start at boot on this unit' && [[ ! -e $AC/maneuver_render ]] && res "T no boot part: turn_animation=1 is reported as ignored" PASS || { res "T no boot part, animation asked for" FAIL; echo "$out" | grep 'turn animation'; }
+mv ${SMGT}99 ${SMGT}0; out=$(run); rc=$?
+[[ $rc == 0 && -e $AC/altscreen.so && -e $AP/dio_manager.real ]] && echo "$out" | grep -q 'modkit boot:       OK' && echo "$out" | grep -q 'carplay altscreen: ON' && res "T the ModKit's own start script (original as servicemgrmibhigh0): OK, the CarPlay map goes in" PASS || { res "T ModKit's own patch" "FAIL (rc=$rc)"; echo "$out" | grep -E 'modkit boot|carplay altscreen|ERROR'; }
+# the start script turns foreign with the CarPlay map installed: the map comes out again, Android Auto stays
+mv ${SMGT}0 ${SMGT}99; out=$(run); rc=$?
+[[ $rc == 0 && ! -e $AC/altscreen.so && ! -e $AP/dio_manager.real && "$(cat $AP/dio_manager)" == DIOBIN && "$(head -1 $AP/gal)" == '#!/bin/ksh' && "$(cat $AP/gal.real)" == GALBIN ]] && echo "$out" | grep -q "remove altscreen:  $AC/altscreen.so" && echo "$out" | grep -q "restore original:  $AP/dio_manager.real -> $AP/dio_manager" && res "T no boot part with the CarPlay map installed: the map comes out, dio_manager is the unit's again, Android Auto stays" PASS || { res "T no boot part, map installed" "FAIL (rc=$rc)"; ls $AC $AP; echo "$out" | grep -E 'modkit boot|altscreen|restore|ERROR'; }
+out=$("$M" "$MOD_PATH/uninstall.sh" 2>&1); rc=$?
+[[ $rc == 0 && "$(cat $AP/gal)" == GALBIN && ! -e $AP/gal.real && ! -d $AC ]] && res "T no boot part: uninstall removes the mod" PASS || { res "T no boot part, uninstall" "FAIL (rc=$rc)"; echo "$out" | grep -E 'ERROR|Done'; }
+rm -rf /mnt/app /fs /ifs "$SCR/jarsrc" "$SCR/faultbin" "$SCR/gal.newfw" "$SCR/gal.wrapper" "$SCR/gal.oldwrap" "$WL" /tmp/gal_preload.log
 echo "=== O: gal wrapper starts the cluster daemon when it is missing"
 setup MH2p_ER_AUG35_P2873 aa aa ""; run >/dev/null
 printf '#!/bin/sh\necho "daemon-stub $*"\nsleep 20\n' > "$MOD_PATH/aa_only/cluster"; run >/dev/null   # a daemon stand-in that stays alive
@@ -460,3 +670,43 @@ PATH="$SCR/stubs:$PATH" mksh /mnt/app/eso/bin/apps/gal >/dev/null 2>&1; sleep 1
 [[ $(grep -c 'started by the gal wrapper' /tmp/gal_preload.log) -eq 1 && $(pgrep -fc 'cluster daemon verbose=2') -le 2 ]] && res "O running daemon not started twice" PASS || { res "O daemon not started twice" FAIL; grep -c 'started by' /tmp/gal_preload.log; pgrep -fa 'cluster daemon'; }
 pkill -f '^/bin/sh /mnt/app/eso/bin/apps/cluster/cluster daemon' 2>/dev/null; pkill -f '^sleep 20$' 2>/dev/null
 rm -rf /mnt/app /fs /ifs "$SCR/jarsrc" /tmp/gal_preload.log
+echo "=== T: Android Auto in gal (aa_nav.so: view insets, arrival trial)"
+NA=/mnt/app/eso/bin/apps/cluster/aa_nav.so; NO=/mnt/app/eso/bin/apps/cluster/aa_insets_off; NE=/mnt/app/eso/bin/apps/cluster/aa_arrival
+NP=/mnt/app/eso/bin/apps/cluster/aa_navprobe.so
+setup MH2p_ER_AUG35_P2873 aa aa ""; rm -f "$SF"
+mkdir -p /mnt/app/eso/bin/apps/cluster; printf 'old probe\n' > $NP; printf '7\n' > /mnt/app/eso/bin/apps/cluster/aa_navprobe_version
+out=$(run)
+[[ -f $NA && ! -f $NO && -f $NE ]] && cmp -s $NA "$MOD_PATH/aa_nav/aa_nav.so" && echo "$out" | grep -q 'aa view insets:    ON (aa_view_insets=1, the default' && echo "$out" | grep -q 'aa arrival:        ON (' && res "T default: aa_nav.so in, view insets on, arrival on" PASS || { res "T aa_nav default" FAIL; echo "$out" | grep -E 'aa '; }
+[[ ! -f $NP && ! -f /mnt/app/eso/bin/apps/cluster/aa_navprobe_version ]] && echo "$out" | grep -q "aa navprobe:       removed $NP" && res "T the navprobe library and its switch are taken away" PASS || { res "T navprobe removed" FAIL; echo "$out" | grep 'navprobe'; }
+printf '#!/bin/sh\necho "LD_PRELOAD=$LD_PRELOAD" > /tmp/aanav_gal_env\n' > /mnt/app/eso/bin/apps/gal.real; chmod 755 /mnt/app/eso/bin/apps/gal.real
+chmod 644 /mnt/app/eso/bin/apps/cluster/cluster 2>/dev/null   # no daemon start in this section
+printf 'probe\n' > $NP
+rm -f /tmp/aanav_gal_env; PATH="$SCR/stubs:$PATH" mksh /mnt/app/eso/bin/apps/gal >/dev/null 2>&1
+grep -q "^LD_PRELOAD=/mnt/app/eso/bin/apps/cluster/gal_cluster.so:$NA\$" /tmp/aanav_gal_env && res "T gal gets aa_nav.so after the hook, not the probe next to it" PASS || { res "T gal preload" FAIL; cat /tmp/aanav_gal_env; }
+rm -f $NA; rm -f /tmp/aanav_gal_env; PATH="$SCR/stubs:$PATH" mksh /mnt/app/eso/bin/apps/gal >/dev/null 2>&1
+grep -q "^LD_PRELOAD=/mnt/app/eso/bin/apps/cluster/gal_cluster.so:$NP\$" /tmp/aanav_gal_env && res "T without aa_nav.so the probe (SSH tests)" PASS || { res "T gal probe fallback" FAIL; cat /tmp/aanav_gal_env; }
+rm -f $NP
+printf 'aa_arrival=1\naa_view_insets=0\n' > "$SF"; out=$(run)
+[[ -f $NA && -f $NO && -f $NE ]] && echo "$out" | grep -q 'aa arrival:        ON (' && echo "$out" | grep -q 'aa view insets:    OFF (aa_view_insets=0' && res "T aa_arrival=1, aa_view_insets=0: both markers" PASS || { res "T markers" FAIL; echo "$out" | grep -E 'aa '; ls /mnt/app/eso/bin/apps/cluster | grep aa_; }
+printf 'aa_arrival=0\naa_view_insets=0\n' > "$SF"; out=$(run)
+[[ ! -f $NA && ! -f $NO && ! -f $NE ]] && echo "$out" | grep -q "aa nav:            removed $NA" && ls "$MOD_PATH"/Backup/aa_nav.so.backup.* >/dev/null 2>&1 && res "T both off: library and markers removed, with a backup" PASS || { res "T both off" FAIL; echo "$out" | grep -E 'aa '; }
+printf 'aa_arrival=0\naa_view_insets=1\n' > "$SF"; out=$(run)
+[[ -f $NA && ! -f $NE && ! -f $NO ]] && echo "$out" | grep -q 'aa arrival:        OFF (aa_arrival=0)' && echo "$out" | grep -q 'aa view insets:    ON (aa_view_insets=1' && res "T aa_arrival=0, aa_view_insets=1: arrival marker removed, view insets on" PASS || { res "T aa_arrival=0" FAIL; echo "$out" | grep -E 'aa '; }
+printf 'aa_arrival=0\naa_view_insets=0\n' > "$SF"; out=$(run)
+rm -f "$SF"; out=$(run)
+[[ -f $NA && -f $NE && ! -f $NO ]] && echo "$out" | grep -q 'aa view insets:    ON (aa_view_insets=1, the default' && res "T without the keys: arrival on again, view insets on again" PASS || { res "T arrival default again" FAIL; echo "$out" | grep -E 'aa '; }
+NL=/mnt/app/eso/bin/apps/cluster/aa_arrival_line_off
+NLO=/mnt/app/eso/bin/apps/cluster/aa_arrival_line
+[[ ! -f $NL ]] && echo "$out" | grep -q 'aa arrival line:   KEPT with Audi Only (' && res "T default: Google's arrival line kept with Audi Only, no marker" PASS || { res "T arrival line default" FAIL; echo "$out" | grep -E 'aa '; }
+printf 'aa_arrival_line=0\n' > "$SF"; : > "$NLO"; out=$(run)
+[[ -f $NL && ! -f $NLO ]] && echo "$out" | grep -q 'aa arrival line:   OFF with Audi Only (aa_arrival_line=0' && grep -q "add $NL" "$MOD_PATH/Backup/manifest.txt" && res "T aa_arrival_line=0: marker written and recorded, aanav8's old marker gone" PASS || { res "T aa_arrival_line=0" FAIL; echo "$out" | grep -E 'aa '; }
+rm -f "$SF"; out=$(run)
+[[ ! -f $NL ]] && res "T without the key the marker goes again" PASS || { res "T arrival line marker removed" FAIL; echo "$out" | grep -E 'aa '; }
+printf 'aa_arrival_line=0\n' > "$SF"; out=$(run)
+mv "$MOD_PATH/aa_nav" "$SCR/an.keep"; out=$(run)
+[[ ! -f $NA && ! -f $NE && ! -f $NL ]] && echo "$out" | grep -q "aa nav:            removed $NA" && res "T package without the library: removed" PASS || { res "T package without aa_nav" FAIL; echo "$out" | grep -E 'aa '; }
+mv "$SCR/an.keep" "$MOD_PATH/aa_nav"; out=$(run); rm -f "$SF"; [[ -f $NA && -f $NL ]] || res "T precondition: aa_nav back" FAIL
+rm -f "$MOD_PATH/Backup/manifest.txt"; "$M" "$MOD_PATH/uninstall.sh" >/dev/null 2>&1
+[[ ! -f $NA && ! -f $NE && ! -f $NO && ! -f $NL ]] && res "T uninstall removes aa_nav.so and its markers (no manifest)" PASS || res "T uninstall aa_nav" FAIL
+rm -f "$SCR/fakesd/Mods/ClusterIntegration/aa_arrival.txt"
+rm -rf /mnt/app /fs /ifs "$SCR/jarsrc" /tmp/gal_preload.log /tmp/aanav_gal_env

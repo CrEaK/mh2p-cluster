@@ -23,6 +23,9 @@
 # higher, and the small view is a window on the left. Defaults:
 #sport_large=500,155,940,380
 #sport_small=54,155,480,370
+# The large sport map when the iPhone shows its own turn card on the right
+# (no Audi box over the map):
+#sport_wide=500,155,1220,350
 #
 # A card or the arrival line is hidden at the bottom: lower the last number
 # in steps of 20. Cut off on the left: raise the first number. Cut off on

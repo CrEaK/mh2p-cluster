@@ -12,7 +12,7 @@ SCENE_SRC = scene/scene.cpp scene/geometry.cpp scene/layout.cpp scene/lane_panel
 DEMO_SRC  = mh2p/maneuver_demo.c
 COMMON    = -O2 -Wall -Icommon -Imh2p -I.
 
-.PHONY: mac mh2p probe boxtest clean
+.PHONY: mac mh2p probe boxtest composetest boxastest clean
 
 # ---- macOS preview -------------------------------------------------------
 MAC_OUT  = out/mac
@@ -81,6 +81,21 @@ $(MH2P_OUT)/box_test: mh2p/box_test.c mh2p/screen_min.h $(MH2P_OUT)/stub/libscre
 $(MH2P_OUT)/maneuver_demo: $(DEMO_SRC) protocol.h mh2p/text.h
 	@mkdir -p $(MH2P_OUT)
 	$(QCC) $(COMMON) -std=gnu99 $(DEMO_SRC) -o $@ -lsocket
+
+# ---- the box's picture format, on the build machine (no Screen, no GL) ----
+composetest: mh2p/box_compose_test.c mh2p/box_compose.c mh2p/box_compose.h
+	@mkdir -p out
+	cc -std=c99 -Wall -Wextra -Imh2p mh2p/box_compose_test.c mh2p/box_compose.c -o out/box_compose_test
+	out/box_compose_test
+
+# ---- box_output.c on the Asian firmware (CR_BOX_AS=1), against a fake Screen ----
+boxastest: mh2p/box_output_as_test.c mh2p/box_as_fake.c mh2p/box_output.c mh2p/box_compose.c mh2p/box_compose.h mh2p/box_output.h
+	@mkdir -p out
+	cc -std=gnu99 -Wall -Wextra -DPLATFORM_MH2P -Imh2p -Icommon mh2p/box_output_as_test.c mh2p/box_as_fake.c \
+	  mh2p/box_output.c mh2p/box_compose.c -o out/box_output_as_test
+	out/box_output_as_test 2>out/box_output_as_test.log
+	BOX_AS_FAKE=renamed out/box_output_as_test 2>out/box_output_as_test_renamed.log
+	BOX_AS_FAKE=annot out/box_output_as_test 2>out/box_output_as_test_annot.log
 
 clean:
 	rm -rf out

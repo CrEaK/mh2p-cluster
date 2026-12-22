@@ -25,7 +25,9 @@
 #   1 = the iPhone's navigation map replaces the Audi map in the cockpit
 #   0 = off: CarPlay runs as Audi built it, the cockpit keeps the Audi map
 # Without this line the map is on (the package brings the file
-# enable_carplay_altscreen.txt).
+# enable_carplay_altscreen.txt). A card with neither this line nor that
+# file takes the map out of the car, and with it CarPlay's turn hints in
+# the box and on the head-up display and the recent calls.
 #carplay_map=1
 
 # The phone's next turn in Audi's own box next to the right dial: arrow,
@@ -103,6 +105,43 @@
 #   0 = Audi's sensor popup (default)
 #park_auto_camera=1
 
+# Rear view in reverse gear (option, off by default; on anyway with
+# park_auto_camera; needs carplay_park_sensors). When the camera was opened
+# by its button in the sensor popup, the camera stays on the front view when
+# you engage reverse gear. With this line Audi's rear view button in the
+# camera view is pressed once for you each time you engage reverse gear while
+# the camera shows the front view; the parking control unit decides. If you
+# switch back to the front view in reverse gear, it stays. Without the line
+# (and without the automatic camera) the log (PARK: reverse lines) still says
+# what it would have done.
+#   1 = rear view in reverse gear
+#   0 = as the car does it (default)
+#park_reverse_view=1
+
+# Android Auto: the cockpit map follows the cockpit view (on by default).
+# The phone is told new margins when the view changes, for example for the
+# small map window of the Performance layout (S and RS). On one phone this
+# froze Android Auto after a few view changes; then set it to 0.
+#   1 = follow the view (default)
+#   0 = the margins of the connection stay, as in beta 6
+#aa_view_insets=0
+
+# Android Auto's arrival time in Audi's box (on by default). The
+# phone is asked with a newer protocol version so that it sends its arrival
+# time; the mod translates its turn messages for the older head unit. With
+# it, "Audi Only" under Route Info on Map also hides Google's turn card on the
+# cockpit map.
+#   1 = arrival time (default)
+#   0 = the phone is asked with the old version, no arrival time
+#aa_arrival=0
+
+# Android Auto with "Audi Only" under Route Info on Map: Google's arrival line
+# at the bottom of the cockpit map. Audi's box shows the arrival too.
+#   1 = line stays, the map with its area's own top and bottom (default)
+#   0 = line pushed below the cockpit; with a route Google then puts the car
+#       at the lower edge of the cockpit
+#aa_arrival_line=0
+
 # CarPlay calls in the cockpit's phone tab: the call with its name, answer,
 # hang up and mute there and with the steering-wheel key, the cockpit's call
 # popup, the iPhone's signal and provider. With the CarPlay map also the
@@ -112,6 +151,24 @@
 #   1 = CarPlay calls in the cockpit
 #   0 = Audi's behaviour: the phone tab shows Audi's note while CarPlay runs
 #carplay_phone=1
+
+
+# The "Smartphone Cockpit" menu in the car. The cockpit's navigation menu has
+# a row "Smartphone Cockpit" as its second, below Audi's map row (software
+# P2711 and P2873), with CarPlay, with Android Auto and without a phone. It
+# opens a list with these, as far as they are installed: Smartphone Map,
+# Route Info on Map (Phone Only / Phone and Audi / Audi Only /
+# Audi Hint Off Everywhere), Head-up Display, Destination Flag, Turn Animation, Auto
+# Park Camera. A row switches at once, while driving,
+# and the car remembers it. It can only switch what this file (or its
+# defaults) installed: turn_box=0 here takes the box out of the car, and then
+# the menu has no row for it. Once a checkbox was used, it counts instead of
+# the line here until it is switched back in the menu; the installer's log
+# names those ("cockpit menu: switched in the car: ...").
+#   1 = the menu is there (default)
+#   0 = no "Smartphone Cockpit" row, and what its checkboxes stored does not
+#       count: everything is as this file says
+#cockpit_menu=1
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +183,8 @@
 #   map_speed_limit:   1 = ask the iPhone for its speed limit sign, 0 = do not
 # With turn_box_on_map=1 the turn and the arrival time are in Audi's box over
 # the map already; map_turn_card=0 and map_arrival_line=0 then leave the map
-# free.
+# free. Both count only until the turn box is chosen in the cockpit menu;
+# after that the menu decides ("Phone Only" brings the card back).
 #map_turn_card=1
 #map_arrival_line=1
 #map_speed_limit=1
@@ -146,6 +204,11 @@
 # layout by itself and then uses these.
 #map_area_sport_large=500,155,940,380
 #map_area_sport_small=54,155,480,370
+# The large map of that layout when the iPhone shows its own turn card (no
+# Audi box over the map): further right and less high, so the card sits in
+# the top right corner and the arrival line above the speed. With Audi's box
+# over the map sport_large counts and the map stays centred.
+#map_area_sport_wide=500,155,1220,350
 
 # Size of the picture in mm (width,height), as told to the iPhone.
 #   larger numbers  = the iPhone draws its cards and texts smaller
@@ -198,10 +261,11 @@
 # ---------------------------------------------------------------------------
 
 # Size of the cockpit display, for cars where the picture ends too early and
-# the right part of the cockpit stays black (Audi Q3 with the Virtual Cockpit
-# Plus).
+# the right part of the cockpit stays black. On an Audi Q3 (software
+# MH2p_.._AU_P....) the installer sets 1920x722 by itself, so this line is
+# only for other cars with that problem.
 #   1920x722 = use this width x height
-#   auto     = the mod finds the size itself (the same as no line)
+#   auto     = the mod finds the size itself (on a Q3: turns the 1920x722 off)
 #cockpit_size=1920x722
 
 # A detailed log of the program that shows the picture (cluster_daemon.log).
@@ -223,3 +287,18 @@
 #   1 = on (the default with turn_animation)
 #   0 = Audi's windows keep their names
 #turn_animation_rename=1
+
+
+# ---------------------------------------------------------------------------
+# Trial: EV routing in Apple Maps (e-tron)
+# ---------------------------------------------------------------------------
+
+# Apple Maps gets the car as an electric vehicle over CarPlay, with its state
+# of charge and range, for the battery on arrival and charging stops. Off by
+# default. Read by Mods/EvRoute (its own log EvRoute.log); the log of
+# ClusterIntegration lists the line as ignored. The values in
+# Mods/EvRoute/Update/evroute.conf are those of an e-tron 55. Re-pair the
+# iPhone after switching it on. See src/evroute/README.md in the project.
+#   1 = on
+#   0 = off (default)
+#ev_routing=0

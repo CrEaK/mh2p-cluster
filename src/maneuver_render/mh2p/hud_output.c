@@ -290,7 +290,10 @@ void hud_output_event(screen_context_t wm, int type, screen_window_t w) {
     }
     if (screen_get_window_property_cv(w, SCREEN_PROPERTY_ID_STRING, (int)sizeof(wid) - 1, wid) != 0) return;
     if (strcmp(wid, HUD_ID) != 0 && strcmp(wid, HUD_ALIAS) != 0) {
-        if (g_seen_n < (int)(sizeof(g_seen) / sizeof(g_seen[0]))) g_seen[g_seen_n++] = w;
+        /* A window without a name yet is looked at again: Audi's gets "A60" only after it exists, and
+         * one remembered here before that was never looked at again (FranzMaier's A6, P2873,
+         * 2026-12-12: Audi's head-up display window not found in a 17-minute drive). */
+        if (wid[0] && g_seen_n < (int)(sizeof(g_seen) / sizeof(g_seen[0]))) g_seen[g_seen_n++] = w;
         return;
     }
     screen_get_window_property_iv(w, SCREEN_PROPERTY_OWNER_PID, &pid);
@@ -322,10 +325,21 @@ int hud_output_searching(void) {
     return g_on && g_audi == NULL;
 }
 
+static int g_turns_on = 1;              /* CMD_HUD_TURNS: our turn pictures on the display, or Audi's only */
+
+void hud_output_set_turns(int on) {
+    on = on ? 1 : 0;
+    if (on == g_turns_on) return;
+    g_turns_on = on;
+    fprintf(stderr, "%s hud: %s (cockpit menu)\n", log_stamp(),
+            on ? "our turn pictures on the head-up display again" : "Audi's picture only on the head-up display");
+    if (!on && g_showing) hud_output_mirror();   /* Audi's picture from now on, also during this turn */
+}
+
 void hud_output_post_picture(const unsigned char *rgba, int w, int h) {
     if (!g_on) return;
     if (!g_win && !g_retake) return;
-    if (!g_size_ok) { hud_output_mirror(); return; }
+    if (!g_size_ok || !g_turns_on) { hud_output_mirror(); return; }
     g_last_rgba = rgba; g_last_w = w; g_last_h = h;
     if (!g_showing) {
         g_showing = 1;

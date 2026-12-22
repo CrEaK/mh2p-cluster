@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""fake_watchdog.py OUT [SPARE] - a small 32-bit little-endian ELF file shaped
-like the navigation's libwatchdog.so, for the installer tests: one dependency,
-the soname "libwatchdog.so" (so "dog.so" is in the string table as its tail)
-and SPARE empty slots behind the end of the dynamic section (default 4)."""
+"""fake_watchdog.py OUT [SPARE [SONAME]] - a small 32-bit little-endian ELF file
+shaped like the navigation's libwatchdog.so, for the installer tests: one
+dependency, the soname "libwatchdog.so" (so "dog.so" is in the string table as
+its tail) and SPARE empty slots behind the end of the dynamic section (default
+4). SONAME liblog.so gives the Asian firmware's lib/liblog.so ("blog.so")."""
 import struct
 import sys
 
 out = sys.argv[1]
 spare = int(sys.argv[2]) if len(sys.argv) > 2 else 4
-strings = b"\0libc.so.3\0libwatchdog.so\0"
+soname = sys.argv[3].encode() if len(sys.argv) > 3 else b"libwatchdog.so"
+strings = b"\0libc.so.3\0" + soname + b"\0"
 str_off = 52 + 2 * 32
 dyn_off = (str_off + len(strings) + 3) & ~3
 entries = [(1, 1), (14, 11), (5, str_off), (10, len(strings))] + [(0, 0)] * (1 + spare)

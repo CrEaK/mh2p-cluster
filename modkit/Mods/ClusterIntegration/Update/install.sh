@@ -84,8 +84,15 @@
 # - Replaces /mnt/app/eso/bin/apps/gal with a wrapper script that sets
 #   LD_PRELOAD=gal_cluster.so before execing the real gal binary.
 #   The original binary is preserved at /mnt/app/eso/bin/apps/gal.real so
-#   uninstall.sh can restore it.
+#   uninstall.sh can restore it. The original is copied to gal.real and the
+#   wrapper renamed over gal, so gal is never missing; an existing gal.real is
+#   checked against gal before it counts as the original.
 # - Same for dio_manager.
+# - Where the ModKit cannot set up its start at boot (another patch's start
+#   script, "modkit boot" in the log) the CarPlay map and the turn animation
+#   are left out; Android Auto is installed as usual.
+# - A wrapper that could not be put in place is named at the end of the log
+#   ("Done, with errors.", exit 5).
 # - Writes Backup/manifest.txt (add / replace / swap / remove / override
 #   lines with the backup path for each) as the record of what was changed.
 #   uninstall.sh / rollback.sh restore the swapped binaries and remove the
@@ -293,6 +300,28 @@ esac
 #   park_auto_camera=0|1    park_auto_camera.txt; off by default (needs
 #                           carplay_park_sensors): camera instead of the sensor
 #                           popup when the sensors come by themselves
+#   park_reverse_view=0|1   park_reverse_view.txt; off by default (needs
+#                           carplay_park_sensors): rear view when reverse gear
+#                           is engaged while the camera shows the front view;
+#                           on anyway while park_auto_camera is on
+#   cockpit_menu=0|1        the "Smartphone Cockpit" submenu of the cockpit's
+#                           navigation menu, on by default; 0 = no submenu,
+#                           and what its rows stored does not count
+#   aa_view_insets=0|1      aa_view_insets.txt; Android Auto's cockpit map
+#                           follows the cockpit view (aa_nav.so in gal sends
+#                           the phone new insets, e.g. for the small window of
+#                           the Performance layout); on by default; it froze
+#                           Android Auto on one phone, 0 turns it off
+#   aa_arrival=0|1          aa_arrival.txt; Android Auto's arrival time in
+#                           Audi's box (on by default): aa_nav.so asks
+#                           the phone as protocol 4.3 and translates its
+#                           modern navigation messages for the old receiver;
+#                           the menu's "Map: Audi" then hides Google's turn card
+#   aa_arrival_line=0|1     with "Audi Only" in the cockpit menu Google's arrival
+#                           line stays at the bottom of the map (1, default; the
+#                           map with the area's own top and bottom); 0 pushes it
+#                           below the cockpit, the car then sits lower (marker
+#                           cluster/aa_arrival_line_off)
 #   map_* and zoom_*        the keys of altscreen_conf.txt under plain names
 SETTINGS_SRC="$MOD_ROOT/settings.txt"
 SETTINGS_STAGE="/tmp/cluster_settings.$$"
@@ -301,11 +330,11 @@ rm -f "$SETTINGS_STAGE"
 if [[ -f "$SETTINGS_SRC" ]]; then
     awk '{ sub(/\r$/, ""); sub(/#.*$/, ""); gsub(/[ \t]/, "") }
          /^$/ { next }
-         /^(carplay_map|turn_box|turn_box_on_map|destination_flag|carplay_turns|carplay_phone|carplay_phone_log|daemon_log|carplay_park_sensors|turn_animation_rename|park_auto_camera)=[01]$/ { print; next }
+         /^(carplay_map|turn_box|turn_box_on_map|destination_flag|carplay_turns|carplay_phone|carplay_phone_log|daemon_log|carplay_park_sensors|turn_animation_rename|park_auto_camera|park_reverse_view|cockpit_menu|aa_view_insets|aa_arrival|aa_arrival_line)=[01]$/ { print; next }
          /^hud_navigation=[012]$/ { print; next }
          /^turn_animation=[0-9]+$/ { print; next }
          /^cockpit_size=([0-9]+[xX][0-9]+|auto)$/ { print tolower($0); next }
-         /^(map_area_large|map_area_small|map_area_sport_large|map_area_sport_small|map_size_mm|map_turn_card|map_arrival_line|map_speed_limit|map_ports|map_keyframe_ms|zoom_invert|zoom_restore|zoom_per_view|zoom_max|zoom_step_ms)=[0-9]+(,[0-9]+)*$/ { print; next }
+         /^(map_area_large|map_area_small|map_area_sport_large|map_area_sport_small|map_area_sport_wide|map_size_mm|map_turn_card|map_arrival_line|map_speed_limit|map_ports|map_keyframe_ms|zoom_invert|zoom_restore|zoom_per_view|zoom_max|zoom_step_ms)=[0-9]+(,[0-9]+)*$/ { print; next }
          { print "BAD=" $0 }' "$SETTINGS_SRC" > "$SETTINGS_STAGE" 2>/dev/null
     while IFS='=' read -r SETTINGS_K SETTINGS_V; do
         case "$SETTINGS_K" in
@@ -350,8 +379,12 @@ WANT_DLOG=0;  card_switch daemon_log daemon_log.txt && WANT_DLOG=1
 WANT_PARK=0;  card_switch carplay_park_sensors park_sensors.txt $NAV_DEFAULT && WANT_PARK=1
 PARK_ASKED=0; card_switch carplay_park_sensors park_sensors.txt && PARK_ASKED=1
 WANT_AUTOCAM=0; card_switch park_auto_camera park_auto_camera.txt && WANT_AUTOCAM=1
+WANT_REVVIEW=0; card_switch park_reverse_view park_reverse_view.txt && WANT_REVVIEW=1
 WANT_PHONE=0; card_switch carplay_phone carplay_phone.txt $NAV_DEFAULT && WANT_PHONE=1
 WANT_PLOG=0;  card_switch carplay_phone_log carplay_phone_log.txt && WANT_PLOG=1
+WANT_AA_INSETS=0; card_switch aa_view_insets aa_view_insets.txt 1 && WANT_AA_INSETS=1
+WANT_AA_ARRIVAL=0; card_switch aa_arrival aa_arrival.txt 1 && WANT_AA_ARRIVAL=1
+WANT_AA_LINE=0; card_switch aa_arrival_line aa_arrival_line.txt 1 && WANT_AA_LINE=1
 # head-up display: 0 off, 1 arrow, distance and road, 2 side streets too
 WANT_HUD=$NAV_DEFAULT
 if [[ -n "${SET_hud_navigation:-}" ]]; then
@@ -456,6 +489,51 @@ if [[ ! -f "$APPS_DIR/gal" && ! -f "$APPS_DIR/gal.real" ]]; then
     print "WARN: $APPS_DIR/gal not found. Android Auto cluster video hook cannot be installed on this unit; BAP turn-by-turn (JAR) will still be installed."
 fi
 
+# ---- Preflight: the ModKit's start at boot --------------------------------
+# After the mods the ModKit puts its own script in place of the MMI's start
+# program (/mnt/app/eso/bin/servicemgrmibhigh, the original becomes
+# servicemgrmibhigh0); that script runs the mod's Persist/install.sh at every
+# boot. When another patch already replaced the start program and keeps the
+# original under another name, the ModKit stops after this script with
+# "error: unknown patch state" in _ModKit_Update.log and nothing ever runs the
+# mod's boot part (seen on an A6 C8 with a "Q3Team" patch, 2026-11-24). The
+# boot part is what starts the cluster daemon and the turn animation when the
+# unit starts. (The port of the CarPlay cockpit video is no longer the reason:
+# since the hook build port1 it listens on a port Audi's filter passes anyway.)
+# Android Auto does not need the boot part: its gal wrapper starts the daemon
+# with the session. So on such a unit (BOOT_PART=0) the mod is installed for
+# Android Auto as usual, and the two parts that only the boot part could
+# bring up are left out, with a line each: the CarPlay map (nothing starts the
+# daemon for CarPlay, and dio_manager stays Audi's) and the turn animation
+# (turn_anim.sh). Until beta 6 the installer only warned at its end and
+# installed the CarPlay map anyway, which could never show.
+# The test is the ModKit's own (bytes 2 to 4 of the file are "ELF"). Where dd
+# cannot read a file's first bytes the check says "skipped".
+# This only looks; servicemgrmibhigh* is never touched.
+HEAD_CHECK=1
+[[ "$(dd if="$MOD_PATH/install.sh" bs=1 count=10 2>/dev/null)" == "#!/bin/ksh" ]] || HEAD_CHECK=0
+SMG=/mnt/app/eso/bin/servicemgrmibhigh
+is_program() {
+    [[ -f "$1" ]] || return 1
+    [[ "$(dd if="$1" bs=1 skip=1 count=3 2>/dev/null)" == "ELF" ]]
+}
+BOOT_PART=1
+if [[ ! -f "$SMG" ]]; then
+    print "modkit boot:       skipped ($SMG not found)"
+elif [[ $HEAD_CHECK -eq 0 ]]; then
+    print "modkit boot:       skipped (dd does not read a file's first bytes on this unit)"
+elif is_program "$SMG" || is_program "${SMG}0"; then
+    print "modkit boot:       OK (the ModKit starts the mod at boot)"
+else
+    BOOT_PART=0
+    print "modkit boot:       WARN $SMG is the start script of another patch and there is no ${SMG}0; after this script the ModKit will stop with \"unknown patch state\" and never set up its start at boot"
+    typeset smg_other
+    for smg_other in "$SMG"?*; do
+        is_program "$smg_other" && print "modkit boot:       the original start program seems to be $smg_other (left alone)"
+    done
+    print "modkit boot:       without the boot part nothing starts the cluster daemon and the turn animation when the unit starts. Android Auto is installed as usual (its wrapper starts the daemon with the session); the CarPlay map and the turn animation are left out, they could not show. The mod cannot work around the other patch"
+fi
+
 # CarPlay on Audi: two independent opt-ins. enable_carplay.txt installs the
 # full JAR (shadows Audi's CarPlayDSIManager with the Porsche copy; known not
 # to link on P2873) and the dio_manager hook. enable_carplay_hook.txt installs
@@ -499,6 +577,8 @@ ALT_SRC="$MOD_PATH/altscreen"
 if [[ "$OEM" == "AU" && $WANT_MAP -eq 1 ]]; then
     if [[ $FULL_JAR -eq 1 ]]; then
         print "WARN: the CarPlay map (carplay_map=1 or enable_carplay_altscreen.txt) needs the Audi JAR and is ignored while enable_carplay.txt is present."
+    elif [[ $BOOT_PART -eq 0 ]]; then
+        print "carplay altscreen: ignored (the ModKit has no start at boot on this unit, see the modkit boot lines: nothing would start the cluster daemon for CarPlay)"
     elif [[ ! -f "$ALT_SRC/altscreen.so" || ! -f "$ALT_SRC/altscreen_pf.sh" ]]; then
         print -u2 "ERROR: $ALT_SRC/altscreen.so or altscreen_pf.sh not found. Aborting before any change."
         print -u2 "       Extract the whole Audi zip to an empty card, or turn the CarPlay map off (carplay_map=0 in settings.txt, or delete enable_carplay_altscreen.txt)."
@@ -752,6 +832,94 @@ if [[ $WANT_PHONE -eq 1 ]]; then
     fi
 fi
 
+# ---- Preflight: what is at gal and dio_manager ------------------------------
+# The mod keeps the unit's own program as NAME.real and puts its wrapper at
+# NAME. Before a NAME.real counts as the original it is checked against what
+# is at NAME now:
+#   stock     no NAME.real, NAME is the unit's program (first install)
+#   absent    neither is there (nothing to wrap)
+#   wrapped   NAME.real is there, NAME is the mod's wrapper
+#   resume    NAME.real is there, NAME is missing or the same program (an
+#             install that was cut short); the wrapper goes in
+#   newer     NAME.real is there, NAME is another program (ELF) and not the
+#             wrapper: what a firmware update that replaced NAME leaves
+#             behind. The program at NAME is what the unit runs, so it is
+#             taken as the original; the old NAME.real goes to the card as
+#             Backup/NAME.real.stale.<time> and is never started in its
+#             place or put over the new program.
+#   conflict  NAME.real is there, NAME differs from it and is neither the
+#             wrapper nor a program (another mod's script?). Nobody can say
+#             which of the two the unit needs.
+#   orphan    NAME is the wrapper and its original is missing (or NAME.real
+#             is a wrapper itself). Taking the wrapper for the original would
+#             make it start itself and would overwrite the copy on the card.
+# conflict and orphan stop the installer before any change; uninstall.sh
+# clears an orphan from the card's copy. A wrapper is known by its first line
+# (#!/bin/ksh), a program by ELF. Where dd cannot read a file's first bytes
+# the check is skipped and NAME.real counts as before.
+is_wrapper_script() {
+    [[ -f "$1" ]] || return 1
+    [[ "$(dd if="$1" bs=1 count=10 2>/dev/null)" == "#!/bin/ksh" ]]
+}
+wrapped_state() { # NAME
+    typeset a r
+    a="$APPS_DIR/$1"; r="$APPS_DIR/$1.real"
+    if [[ $HEAD_CHECK -eq 0 ]]; then
+        if [[ -f "$r" ]]; then print wrapped; elif [[ -f "$a" ]]; then print stock; else print absent; fi
+    elif [[ -f "$r" ]] && is_wrapper_script "$r"; then
+        # NAME.real is a wrapper, no original
+        if is_program "$a"; then
+            print newer
+        elif [[ -f "$a" ]] && ! is_wrapper_script "$a"; then
+            print conflict
+        else
+            print orphan
+        fi
+    elif [[ -f "$r" ]]; then
+        if [[ ! -f "$a" ]]; then
+            print resume
+        elif is_wrapper_script "$a"; then
+            print wrapped
+        else
+            files_same "$a" "$r"
+            if [[ $? -ne 1 ]]; then
+                print resume
+            elif is_program "$a"; then
+                print newer
+            else
+                print conflict
+            fi
+        fi
+    elif [[ ! -f "$a" ]]; then
+        print absent
+    elif is_wrapper_script "$a"; then
+        print orphan
+    else
+        print stock
+    fi
+}
+[[ $HEAD_CHECK -eq 0 ]] && print "wrapper check:     skipped (dd does not read a file's first bytes on this unit; an existing .real counts as the original)"
+typeset wname
+for wname in gal dio_manager; do
+    case "$(wrapped_state "$wname")" in
+        newer)
+            print "wrapper check:     $APPS_DIR/$wname is a program that differs from $APPS_DIR/$wname.real, the original the mod saved earlier (what a firmware update leaves); the program at $wname counts as the original, the old $wname.real goes to Backup/ on the card"
+            ;;
+        conflict)
+            print -u2 "ERROR: $APPS_DIR/$wname is neither the mod's wrapper nor a program, and it differs from $APPS_DIR/$wname.real, the original the mod saved earlier. Aborting before any change."
+            print -u2 "       Both files are left as they are. Another mod's script at $wname? This needs a look by hand: the unit's own program is $wname.real or one of Backup/$wname.original.* on the card."
+            [[ -n "$LSD_TAIL" && "$LSD_TAIL" != "$LSD_DIR/lsd.jar" ]] && rm -f "$LSD_TAIL"
+            exit 4
+            ;;
+        orphan)
+            print -u2 "ERROR: $APPS_DIR/$wname is the mod's wrapper, but the original it starts ($wname.real) is missing or is a wrapper itself. Aborting before any change."
+            print -u2 "       To clear it, put uninstall.txt in Mods/ClusterIntegration/ and run the card once (it puts the original back from Backup/$wname.real on the card it was installed from), then install again."
+            [[ -n "$LSD_TAIL" && "$LSD_TAIL" != "$LSD_DIR/lsd.jar" ]] && rm -f "$LSD_TAIL"
+            exit 4
+            ;;
+    esac
+done
+
 BACKUP_DIR="$MOD_PATH/Backup"
 mkdir -p "$BACKUP_DIR" || {
     print -u2 "ERROR: cannot mkdir $BACKUP_DIR"
@@ -813,11 +981,100 @@ install_file() {
     print "install:           $dst"
 }
 
-# Replace $APPS_DIR/NAME (binary) with the wrapper script from $MOD_PATH/NAME.
-# Preserves the original binary at $APPS_DIR/NAME.real so uninstall can
-# restore it. Idempotent — if NAME.real already exists, the original is
-# already saved and we just refresh the wrapper.
+# put_staged SRC DST text|file: DST gets SRC's content in one step. The copy
+# is made next to DST as DST.new, made executable and compared with SRC (line
+# by line for a script, with the unit's comparison for a program); only then
+# it is renamed over DST. Both names are in one folder, so the rename swaps
+# the name at once: DST is the old file or the new one, never missing and
+# never half written. 0 = DST is SRC, 1 = DST is untouched.
+put_staged() {
+    typeset vrc
+    rm -f "$2.new" 2>/dev/null
+    if ! cp -p "$1" "$2.new" 2>/dev/null || ! chmod 755 "$2.new" 2>/dev/null; then
+        rm -f "$2.new" 2>/dev/null
+        return 1
+    fi
+    if [[ "$3" == text ]]; then
+        text_same "$1" "$2.new"; vrc=$?
+    else
+        files_same "$1" "$2.new"; vrc=$?
+    fi
+    if [[ $vrc -eq 1 ]] || ! mv -f "$2.new" "$2" 2>/dev/null; then
+        rm -f "$2.new" 2>/dev/null
+        return 1
+    fi
+    return 0
+}
+# keep_original ACTIVE REAL: REAL becomes a verified copy of ACTIVE (content
+# as far as this unit can compare, and the same mode, owner and group), made
+# as REAL.new and renamed. ACTIVE is not touched, so the unit's program stays
+# at its place all the time. 0 = REAL is there, 1 = nothing changed.
+keep_original() {
+    typeset vrc m1 m2
+    rm -f "$2.new" 2>/dev/null
+    if ! cp -p "$1" "$2.new" 2>/dev/null; then
+        rm -f "$2.new" 2>/dev/null
+        print -u2 "ERROR: could not copy $1 to $2.new (is /mnt/app full?); $1 is untouched"
+        return 1
+    fi
+    files_same "$1" "$2.new"; vrc=$?
+    if [[ $vrc -eq 1 ]]; then
+        rm -f "$2.new" 2>/dev/null
+        print -u2 "ERROR: the copy $2.new is not the same as $1; $1 is untouched"
+        return 1
+    fi
+    m1=$(ls -l "$1" 2>/dev/null | awk '{ print $1, $3, $4; exit }')
+    m2=$(ls -l "$2.new" 2>/dev/null | awk '{ print $1, $3, $4; exit }')
+    if [[ -z "$m1" || "$m1" != "$m2" ]]; then
+        rm -f "$2.new" 2>/dev/null
+        print -u2 "ERROR: the copy $2.new has another mode or owner than $1 (${m2:-?} instead of ${m1:-?}); $1 is untouched"
+        return 1
+    fi
+    if ! mv -f "$2.new" "$2" 2>/dev/null; then
+        rm -f "$2.new" 2>/dev/null
+        print -u2 "ERROR: could not rename $2.new to $2; $1 is untouched"
+        return 1
+    fi
+    [[ $vrc -eq 2 ]] && print "copy verified:     by size only (no content comparison tool on this unit)"
+    [[ $vrc -eq 0 && "$FILE_CMP" == wc ]] && print "copy verified:     by size, line and word counts (no checksum tool on this unit)"
+    return 0
+}
+
+# retire_stale_real NAME: for the state "newer". The old NAME.real goes to
+# the card as a verified copy and is removed from the unit; NAME, the program
+# the unit runs, is not touched. 0 = NAME.real is gone, 1 = both left as they are.
+retire_stale_real() {
+    typeset real stale
+    real="$APPS_DIR/$1.real"
+    stale="$BACKUP_DIR/$1.real.stale.$(ts)"
+    # the copy has to be this run's: a file left at that name from before
+    # must not stand in for a cp that failed
+    if ! cp -p "$real" "$stale" 2>/dev/null; then
+        print -u2 "ERROR: could not copy the old $real to $stale; $APPS_DIR/$1 and $real left as they are"
+        return 1
+    fi
+    files_same "$real" "$stale"
+    if [[ $? -eq 1 ]]; then
+        rm -f "$stale" 2>/dev/null
+        print -u2 "ERROR: could not copy the old $real to $stale (the copy differs); $APPS_DIR/$1 and $real left as they are"
+        return 1
+    fi
+    rm -f "$real" || return 1
+    print "remove:            $real -> $stale (the older program; $APPS_DIR/$1 is the unit's program now)"
+    note "remove $real backup=$stale (stale, $APPS_DIR/$1 kept)"
+    return 0
+}
+
+# Put the wrapper script from $MOD_PATH/NAME in place of $APPS_DIR/NAME and
+# keep the unit's program as $APPS_DIR/NAME.real, which the wrapper starts and
+# uninstall.sh puts back. What is there is looked at first (wrapped_state, see
+# the preflight). The unit's program never leaves its place: until beta 6 it
+# was moved to NAME.real and the wrapper copied in afterwards, which left a
+# moment with nothing at NAME. Now NAME.real is a verified copy made next to
+# it, and the wrapper is made as NAME.new and renamed over NAME, so NAME is
+# the program or the complete wrapper at every moment. Idempotent.
 swap_binary_for_wrapper() {
+    typeset state resume_what
     name="$1"
     wrapper_src="$MOD_PATH/$name"
     dst_active="$APPS_DIR/$name"
@@ -828,35 +1085,61 @@ swap_binary_for_wrapper() {
         print "missing wrapper:   $wrapper_src"
         return 1
     fi
+    state="$(wrapped_state "$name")"
+    case "$state" in
+        absent)
+            print -u2 "WARN: $dst_active not present — nothing to swap"
+            return 0
+            ;;
+        conflict|orphan)
+            # the preflight stops on these; here only if the files changed since
+            print -u2 "ERROR: $dst_active and $dst_real do not fit together ($state); both left as they are, wrapper not installed"
+            return 5
+            ;;
+        newer)
+            # the program at NAME is the original now: a first install from here
+            retire_stale_real "$name" || return 5
+            state=stock
+            ;;
+    esac
 
-    if [[ -f "$dst_real" ]]; then
-        # already swapped before; original safely at .real on device — never
-        # overwrite. Always refresh BOTH local backups (stable-name + new
-        # timestamped) from the device's .real so the modkit Backup folder
+    if [[ "$state" != stock ]]; then
+        # wrapped, or an install that was cut short: the original is at .real
+        # on the unit, never overwritten. Always refresh BOTH local backups
+        # (stable-name + new timestamped) from it so the modkit Backup folder
         # always has a current copy of the real binary.
         cp -p "$dst_real" "$local_real_backup" && \
             print "backup .real:      $dst_real -> $local_real_backup"
         bk="$BACKUP_DIR/${name}.original.$(ts)"
         cp -p "$dst_real" "$bk" && \
             print "backup .real (ts): $dst_real -> $bk"
-        files_identical "$wrapper_src" "$dst_active"
-        if [[ $? -eq 0 ]]; then
-            print "skip identical:    $dst_active (wrapper already current)"
-            return 0
+        if [[ "$state" == resume ]]; then
+            resume_what="missing"
+            [[ -f "$dst_active" ]] && resume_what="still the same program"
+            print "resume install:    $dst_real is the unit's program already ($dst_active is $resume_what), the wrapper goes in"
+        else
+            files_identical "$wrapper_src" "$dst_active"
+            if [[ $? -eq 0 ]]; then
+                print "skip identical:    $dst_active (wrapper already current)"
+                return 0
+            fi
+            bk="$BACKUP_DIR/${name}.wrapper.backup.$(ts)"
+            cp -p "$dst_active" "$bk" 2>/dev/null && print "backup wrapper:    $dst_active -> $bk"
         fi
-        bk="$BACKUP_DIR/${name}.wrapper.backup.$(ts)"
-        cp -p "$dst_active" "$bk" 2>/dev/null && print "backup wrapper:    $dst_active -> $bk"
-        cp -p "$wrapper_src" "$dst_active" || { print -u2 "ERROR: wrapper copy failed"; return 2; }
-        chmod 755 "$dst_active"
-        print "refresh wrapper:   $dst_active"
+        if ! put_staged "$wrapper_src" "$dst_active" text; then
+            print -u2 "ERROR: wrapper copy failed; $dst_active is as it was"
+            return 2
+        fi
+        if [[ "$state" == resume ]]; then
+            note "swap $dst_active original=$dst_real (resumed)"
+            print "install wrapper:   $dst_active"
+        else
+            print "refresh wrapper:   $dst_active"
+        fi
         return 0
     fi
 
-    # first install: original is still the real binary. Backup, then move.
-    if [[ ! -f "$dst_active" ]]; then
-        print -u2 "WARN: $dst_active not present — nothing to swap"
-        return 0
-    fi
+    # first install: $dst_active is the unit's program.
     # Timestamped historical backup (each run gets its own).
     bk="$BACKUP_DIR/${name}.original.$(ts)"
     cp -p "$dst_active" "$bk" || { print -u2 "ERROR: backup of original $name failed"; return 2; }
@@ -871,11 +1154,18 @@ swap_binary_for_wrapper() {
         print "backup .real:      $dst_active -> $local_real_backup"
     files_same "$dst_active" "$local_real_backup"
     [[ $? -eq 1 ]] && { print -u2 "ERROR: backup verify failed: $local_real_backup"; return 2; }
-    mv "$dst_active" "$dst_real" || { print -u2 "ERROR: mv $name -> $name.real failed"; return 3; }
-    print "preserve original: $dst_active -> $dst_real"
+    # The original under its second name, while it stays where it is.
+    keep_original "$dst_active" "$dst_real" || return 3
+    print "preserve original: $dst_active -> $dst_real (a verified copy; $dst_active stays until the wrapper is renamed over it)"
+    if ! put_staged "$wrapper_src" "$dst_active" text; then
+        # back to a stock unit: the copy goes, the program never moved
+        if [[ -f "$dst_active" ]] && ! is_wrapper_script "$dst_active"; then
+            rm -f "$dst_real" 2>/dev/null
+        fi
+        print -u2 "ERROR: install wrapper failed; $dst_active is still the unit's program, nothing changed"
+        return 4
+    fi
     note "swap $dst_active original=$dst_real backup=$bk"
-    cp -p "$wrapper_src" "$dst_active" || { print -u2 "ERROR: install wrapper failed"; return 4; }
-    chmod 755 "$dst_active"
     print "install wrapper:   $dst_active"
 }
 
@@ -1066,7 +1356,7 @@ if [[ $ALTSCREEN -eq 1 ]]; then
     if [[ -f "$ALT_CONF_SRC" ]]; then
         ALT_CONF_WHO="altscreen_conf.txt"
         awk '{ sub(/\r$/, ""); sub(/[ \t]*#.*$/, ""); gsub(/^[ \t]+|[ \t]+$/, "") }
-             /^(phys|large|small|sport_large|sport_small|zoom_invert|zoom_restore|zoom_per_view|zoom_max|zoom_step_ms|speedlimit|eta|turncard|ports|keyframe_ms)=[0-9]+(,[0-9]+)*$/ { print; next }
+             /^(phys|large|small|sport_large|sport_small|sport_wide|zoom_invert|zoom_restore|zoom_per_view|zoom_max|zoom_step_ms|speedlimit|eta|turncard|ports|keyframe_ms)=[0-9]+(,[0-9]+)*$/ { print; next }
              /./ { bad++ }
              END { exit (bad > 0 ? 1 : 0) }' "$ALT_CONF_SRC" > "$ALT_CONF_STAGE" 2>/dev/null
         [[ $? -ne 0 ]] && print "altscreen conf:    WARN altscreen_conf.txt has lines that are not key=numbers with a known key; they are ignored"
@@ -1079,6 +1369,7 @@ if [[ $ALTSCREEN -eq 1 ]]; then
                 map_area_small)       print "small=${kv#*=}" ;;
                 map_area_sport_large) print "sport_large=${kv#*=}" ;;
                 map_area_sport_small) print "sport_small=${kv#*=}" ;;
+                map_area_sport_wide)  print "sport_wide=${kv#*=}" ;;
                 map_size_mm)          print "phys=${kv#*=}" ;;
                 map_turn_card)        print "turncard=${kv#*=}" ;;
                 map_arrival_line)     print "eta=${kv#*=}" ;;
@@ -1120,9 +1411,17 @@ else
         if [[ -f "$CLUSTER_DIR/$af" ]]; then
             bk="$BACKUP_DIR/$af.backup.$(ts)"
             cp -p "$CLUSTER_DIR/$af" "$bk" && rm -f "$CLUSTER_DIR/$af" && print "remove altscreen:  $CLUSTER_DIR/$af -> $bk" && note "remove $CLUSTER_DIR/$af backup=$bk"
+            # The map was on the car and the card says nothing about it (no carplay_map line, no
+            # enable_carplay_altscreen.txt): said once more at the end of the log. A tester deleted the file,
+            # left the line out and found map, turn hints and recent calls gone (S6 C8, 2026-12-09).
+            [[ $af == altscreen.so && -z "${SET_carplay_map:-}" && $BOOT_PART -ne 0 ]] && MAP_TAKEN_OUT=1
         fi
     done
-    [[ "$OEM" == "AU" ]] && print "carplay altscreen: OFF (carplay_map=1 in Mods/ClusterIntegration/settings.txt turns on the CarPlay map video in the cockpit)"
+    if [[ "$OEM" == "AU" && $BOOT_PART -eq 0 ]]; then
+        print "carplay altscreen: OFF (the ModKit has no start at boot on this unit)"
+    elif [[ "$OEM" == "AU" ]]; then
+        print "carplay altscreen: OFF (carplay_map=1 in Mods/ClusterIntegration/settings.txt turns on the CarPlay map video in the cockpit)"
+    fi
 fi
 
 # Audi defaults for the Android Auto map video. The cluster entry built into
@@ -1263,6 +1562,33 @@ else
     fi
 fi
 
+# Rear view in reverse gear (option, park_reverse_view=1, and always with the
+# automatic camera). When the camera was opened by its button in the sensor
+# popup (or by the automatic camera), the control unit keeps the front view
+# in reverse gear. The class in ClusterIntegration_ParkSensors.jar then
+# presses Audi's rear view button of the camera view once (the control unit
+# decides); without either switch it only logs what it would do. It looks for
+# $CLUSTER_DIR/park_reverse_view and the automatic camera's switch (marker or
+# cockpit menu) at every such moment, so it needs the parking jar
+# (carplay_park_sensors).
+REVVIEW_DST="$CLUSTER_DIR/park_reverse_view"
+if [[ $WANT_REVVIEW -eq 1 && $PARK_ON -eq 1 ]]; then
+    if [[ ! -f "$REVVIEW_DST" ]]; then
+        : > "$REVVIEW_DST" && note "add $REVVIEW_DST"
+    fi
+    print "park rear view:    ON (rear view when reverse gear is engaged while the camera shows the front view, like Audi's button in the camera view; PARK: reverse lines in cluster.log)"
+elif [[ $WANT_AUTOCAM -eq 1 && $PARK_ON -eq 1 ]]; then
+    [[ -f "$REVVIEW_DST" ]] && rm -f "$REVVIEW_DST" && note "remove $REVVIEW_DST"
+    print "park rear view:    ON with the automatic camera (rear view when reverse gear is engaged while the camera shows the front view)"
+else
+    [[ $WANT_REVVIEW -eq 1 ]] && print "park rear view:    ignored (park_reverse_view needs carplay_park_sensors=1 and its jar)"
+    if [[ -f "$REVVIEW_DST" ]]; then
+        rm -f "$REVVIEW_DST" && print "park rear view:    OFF (removed $REVVIEW_DST)" && note "remove $REVVIEW_DST"
+    elif [[ $WANT_REVVIEW -eq 0 ]]; then
+        print "park rear view:    OFF (park_reverse_view=1 switches to the rear view when reverse gear is engaged with the camera on the front view; on anyway with the automatic camera, also from the cockpit menu)"
+    fi
+fi
+
 # Cockpit size. The cluster daemon finds the size of the cockpit display by
 # itself, and on some cars it takes the MMI screen instead (Audi Q3 with the
 # Virtual Cockpit Plus: 1540x720 instead of 1920x722, so the picture ends at
@@ -1273,6 +1599,12 @@ fi
 # it to every picture process ("display size: WxH (from args, auto-detect
 # skipped)" in cluster_daemon.log). Without a valid file an installed
 # daemon_size is removed and the daemon detects the size again.
+# Audi Q3 (software MH2p_.._AU_P...., every other Audi so far is ..AUG3x..):
+# the daemon takes the narrower of the two displays, and on the Q3 that is the
+# MMI (1540x720, the cockpit is 1920x722 in every Q3 log; A6: MMI 2820x720,
+# cockpit 1920x722, so it is right there). Without a size from the card the
+# installer therefore writes 1920x722 on a Q3; cockpit_size=auto in
+# settings.txt keeps the daemon's own detection.
 SIZE_SRC="$MOD_ROOT/cockpit_size.txt"
 SIZE_DST="$CLUSTER_DIR/daemon_size"
 SIZE_STAGE="/tmp/cluster_size.$$"
@@ -1284,9 +1616,11 @@ SIZE_AWK='{ sub(/\r$/, ""); sub(/[ \t]*#.*$/, ""); gsub(/[ \t]/, "") }
          }
          END { exit (n ? 0 : 1) }'
 SIZE_FROM="cockpit_size.txt"
+SIZE_AUTO=0
 if [[ -n "${SET_cockpit_size:-}" ]]; then
     # settings.txt decides: a size, or "auto" for the daemon's own detection
     SIZE_FROM="cockpit_size in settings.txt"
+    [[ "$SET_cockpit_size" == auto ]] && SIZE_AUTO=1
     if [[ "$SET_cockpit_size" != auto ]]; then
         print "$SET_cockpit_size" | awk "$SIZE_AWK" > "$SIZE_STAGE" 2>/dev/null
         [[ -s "$SIZE_STAGE" ]] || print "cockpit size:      WARN cockpit_size=$SET_cockpit_size in settings.txt is out of range (64 to 4096 each), ignored"
@@ -1294,6 +1628,14 @@ if [[ -n "${SET_cockpit_size:-}" ]]; then
 elif [[ -f "$SIZE_SRC" ]]; then
     awk "$SIZE_AWK" "$SIZE_SRC" > "$SIZE_STAGE" 2>/dev/null
     [[ -s "$SIZE_STAGE" ]] || print "cockpit size:      WARN cockpit_size.txt has no line like 1920x722 (64 to 4096 each), ignored"
+fi
+if [[ ! -s "$SIZE_STAGE" && $SIZE_AUTO -eq 0 ]]; then
+    case "$RELEASE_VERSION" in
+    MH2p_*_AU_P*)
+        print "xres=1920 yres=722" > "$SIZE_STAGE" 2>/dev/null
+        SIZE_FROM="Audi Q3 by its software $RELEASE_VERSION, cockpit_size=auto in settings.txt turns this off"
+        ;;
+    esac
 fi
 if [[ -s "$SIZE_STAGE" ]]; then
     # the staged file is new every run, so compare by content, not time
@@ -1349,7 +1691,12 @@ rm -f "$HUD_STAGE"
 # (nav/TurnAnimation) sends it the phone's turn, from the marker's distance on.
 # turn_anim.sh, started by the Persist script at every boot, keeps it running.
 # Audi only, and only where Audi's navigation brings libarcore.so (the box's
-# annotation comes from it).
+# annotation comes from it), or on the Asian firmware (ALPINE's navigation,
+# lib/navi_hmi_t.so, no libarcore.so): there the renderer copies ALPINE's
+# annotation (turn_anim.sh sets CR_BOX_AS), for the box only, and only with the
+# box (turn_box) and the build of the navigation the hook blog.so knows (the
+# same size check as navhook/navhook.sh). BoxAsTest showed a picture of ours in
+# ALPINE's box on brian06100227's A6 (MH2p_AS_AUG35_P2873, 2026-12-15).
 ANIM_SRC="$MOD_PATH/maneuver_render"
 ANIM_DST="$CLUSTER_DIR/turn_anim"
 ANIM_STAGE="/tmp/cluster_anim.$$"
@@ -1368,6 +1715,12 @@ elif [[ $NAV_DEFAULT -eq 1 && ( $WANT_BOX -eq 1 || $WANT_HUD -gt 0 ) ]]; then
     WANT_ANIM=1
 fi
 ANIM_WHY=""
+ANIM_AS=0
+ANIM_AS_SIZE=""
+if [[ ! -f /mnt/app/navigation/libarcore.so && ! -f /mnt/app/navigation/libwatchdog.so && -f /mnt/app/navigation/lib/navi_hmi_t.so ]]; then
+    ANIM_AS=1
+    ANIM_AS_SIZE=$(ls -l /mnt/app/navigation/lib/navi_hmi_t.so 2>/dev/null | awk '{ print $5; exit }')
+fi
 if [[ $WANT_ANIM -eq 1 && ( $ANIM_M -lt 20 || $ANIM_M -gt 5000 ) ]]; then
     print "turn animation:    WARN turn_animation=$ANIM_M is not 1 or 20 to 5000 metres, 300 taken"
     ANIM_M=300
@@ -1375,7 +1728,29 @@ fi
 if [[ $WANT_ANIM -eq 1 && "$OEM" != "AU" ]]; then
     print "turn animation:    ignored (Audi only)"
     WANT_ANIM=0
-elif [[ $WANT_ANIM -eq 1 && ! -f /mnt/app/navigation/libarcore.so ]]; then
+elif [[ $WANT_ANIM -eq 1 && $BOOT_PART -eq 0 ]]; then
+    # turn_anim.sh is started by the boot part only
+    if [[ $ANIM_ASKED -eq 1 ]]; then
+        print "turn animation:    ignored (the ModKit has no start at boot on this unit, see the modkit boot lines: nothing would start the renderer)"
+    else
+        ANIM_WHY="the ModKit has no start at boot on this unit: nothing would start the renderer"
+    fi
+    WANT_ANIM=0
+elif [[ $WANT_ANIM -eq 1 && $ANIM_AS -eq 1 && $WANT_BOX -ne 1 ]]; then
+    if [[ $ANIM_ASKED -eq 1 ]]; then
+        print "turn animation:    ignored (Asian firmware: the animation is shown in the cockpit box only, and turn_box=0)"
+    else
+        ANIM_WHY="Asian firmware: the animation is shown in the cockpit box only, and turn_box=0"
+    fi
+    WANT_ANIM=0
+elif [[ $WANT_ANIM -eq 1 && $ANIM_AS -eq 1 && "$ANIM_AS_SIZE" != 2690244 ]]; then
+    if [[ $ANIM_ASKED -eq 1 ]]; then
+        print "turn animation:    ignored (Asian firmware: the navigation is not the build the hook was written for, ${ANIM_AS_SIZE:-?} bytes)"
+    else
+        ANIM_WHY="Asian firmware: the navigation is not the build the hook was written for, ${ANIM_AS_SIZE:-?} bytes"
+    fi
+    WANT_ANIM=0
+elif [[ $WANT_ANIM -eq 1 && $ANIM_AS -eq 0 && ! -f /mnt/app/navigation/libarcore.so ]]; then
     # asked for: say that it cannot be; on by default only: simply not there
     if [[ $ANIM_ASKED -eq 1 ]]; then
         print "turn animation:    ignored (no Audi navigation on this unit: /mnt/app/navigation/libarcore.so is missing)"
@@ -1396,7 +1771,9 @@ if [[ $WANT_ANIM -eq 1 ]]; then
     else
         install_file "$ANIM_STAGE" "$ANIM_DST" && chmod 644 "$ANIM_DST" 2>/dev/null
     fi
-    if [[ $ANIM_ASKED -eq 1 ]]; then
+    if [[ $ANIM_AS -eq 1 ]]; then
+        print "turn animation:    ON from $ANIM_M m (trial, Asian firmware: in the cockpit box, not on the head-up display; ALPINE's box mirrored otherwise, active after the next restart; /tmp/maneuver_render.log)"
+    elif [[ $ANIM_ASKED -eq 1 ]]; then
         print "turn animation:    ON from $ANIM_M m (Audi's box mirrored otherwise, active after the next restart; /tmp/maneuver_render.log)"
     else
         print "turn animation:    ON from $ANIM_M m (on by default, turn_animation=0 in settings.txt turns it off; Audi's box mirrored otherwise, active after the next restart; /tmp/maneuver_render.log)"
@@ -1447,6 +1824,46 @@ if [[ $PHONE_ON -eq 1 && ( $WANT_PLOG -eq 1 || -e "$MOD_ROOT/diag.txt" ) ]]; the
     print "carplay phone:     log ON (carplay-phone.log in the ModKit log folder, /tmp/carplay_phone.log; active after the next MMI start)"
 elif [[ -f "$PHONE_LOG" ]]; then
     rm -f "$PHONE_LOG" && print "carplay phone:     log OFF (removed $PHONE_LOG)" && note "remove $PHONE_LOG"
+fi
+
+# The "Smartphone Cockpit" submenu of the cockpit's navigation menu (the Audi
+# JAR's CarPlayMapMenu): its rows switch what is installed off and on while
+# the car runs and store that in /mnt/ota/modkit/cockpit_menu.txt (ModSettings).
+# cockpit_menu=0 leaves this marker: no submenu, and nothing stored counts.
+# What was switched in the car is written down here, so that a log shows why
+# a line of settings.txt has no effect at the moment.
+MENU_OFF="$CLUSTER_DIR/cockpit_menu_off"
+if [[ "${SET_cockpit_menu:-1}" == 0 && -d "$CLUSTER_DIR" ]]; then
+    if [[ ! -f "$MENU_OFF" ]]; then
+        : > "$MENU_OFF" && chmod 644 "$MENU_OFF" && note "add $MENU_OFF"
+    fi
+    print "cockpit menu:      OFF (cockpit_menu=0: no Smartphone Cockpit submenu, what its rows stored does not count; active after the next MMI start)"
+elif [[ -f "$MENU_OFF" ]]; then
+    rm -f "$MENU_OFF" && print "cockpit menu:      ON (removed $MENU_OFF)" && note "remove $MENU_OFF"
+fi
+MENU_SET=""
+if [[ -f /mnt/ota/modkit/cockpit_menu.txt ]]; then
+    while IFS= read -r MENU_LINE; do
+        case "$MENU_LINE" in
+            *=0|*=1) MENU_SET="$MENU_SET $MENU_LINE" ;;
+        esac
+    done < /mnt/ota/modkit/cockpit_menu.txt
+fi
+for MENU_KEY in carplay_map turn_box_on_map; do
+    if [[ -f "/mnt/ota/modkit/$MENU_KEY.txt" ]]; then
+        MENU_LINE=""
+        read -r MENU_LINE < "/mnt/ota/modkit/$MENU_KEY.txt"
+        case "$MENU_LINE" in
+            0|1) [[ $MENU_KEY == carplay_map ]] && MENU_KEY="smartphone_map"; MENU_SET="$MENU_SET $MENU_KEY=$MENU_LINE" ;;
+        esac
+    fi
+done
+if [[ -n "$MENU_SET" ]]; then
+    if [[ -f "$MENU_OFF" ]]; then
+        print "cockpit menu:      switched in the car:$MENU_SET (cockpit_menu=0: only smartphone_map and turn_box_on_map count, they have rows in the navigation menu itself)"
+    else
+        print "cockpit menu:      switched in the car:$MENU_SET (these count until they are switched back in the cockpit menu; settings.txt decides what is installed)"
+    fi
 fi
 
 # CarPlay turn data next to the cockpit map, trial. With the map hook
@@ -1560,7 +1977,11 @@ if [[ -f "$MOD_PATH/navhook/navhook.sh" ]]; then
         if [[ $NAVHOOK_ON -eq 1 ]]; then
             NAVHUD_BOX=without
             [[ $NAVBOX_ON -eq 1 ]] && NAVHUD_BOX=with
-            print "hud scene:         ON (the navigation hook draws the arrow on the head-up display, $NAVHUD_BOX the box in the cockpit)"
+            if [[ "$NAVHOOK_DEP" == blog.so ]]; then
+                print "hud scene:         not yet on the Asian firmware (the hook blog.so handles the cockpit box only; the display keeps the street name)"
+            else
+                print "hud scene:         ON (the navigation hook draws the arrow on the head-up display, $NAVHUD_BOX the box in the cockpit)"
+            fi
         elif [[ $NAVBOX_FW -eq 0 ]]; then
             print "hud scene:         OFF (the arrow on the head-up display needs the navigation hook, Audi software P2711 and P2873 only, this is oem=$OEM sw=$SOFTWARE_VERSION; the display keeps the street name)"
         else
@@ -1578,7 +1999,11 @@ if [[ -f "$MOD_PATH/navhook/navhook.sh" ]]; then
         if [[ ! -f "$CLUSTER_DIR/komo_rename" ]]; then
             : > "$CLUSTER_DIR/komo_rename" && note "add $CLUSTER_DIR/komo_rename"
         fi
-        print "window names:      ON (trial; Audi's box and head-up display windows are named A20 and A60, the animation's windows stay in place; active after the next MMI start)"
+        if [[ "$NAVHOOK_DEP" == blog.so ]]; then
+            print "window names:      ON (trial; ALPINE's box window is named A20, the animation's window stays in place; active after the next MMI start)"
+        else
+            print "window names:      ON (trial; Audi's box and head-up display windows are named A20 and A60, the animation's windows stay in place; active after the next MMI start)"
+        fi
     else
         [[ -f "$CLUSTER_DIR/komo_rename" ]] && rm -f "$CLUSTER_DIR/komo_rename" && print "window names:      removed $CLUSTER_DIR/komo_rename" && note "remove $CLUSTER_DIR/komo_rename"
         if [[ $NAVHOOK_ON -eq 1 && $WANT_ANIM -eq 1 ]]; then
@@ -1589,37 +2014,69 @@ else
     [[ -f "$CLUSTER_DIR/komo_rename" ]] && rm -f "$CLUSTER_DIR/komo_rename" && print "window names:      removed $CLUSTER_DIR/komo_rename" && note "remove $CLUSTER_DIR/komo_rename"
 fi
 
-# The ModKit's start at boot. After the mods the ModKit puts its own script in
-# place of the MMI's start program (/mnt/app/eso/bin/servicemgrmibhigh, the
-# original becomes servicemgrmibhigh0); that script runs the mod's
-# Persist/install.sh at every boot. When another patch already replaced the
-# start program, the ModKit stops with "error: unknown patch state" in
-# _ModKit_Update.log and nothing starts the mod's boot part. This only looks
-# and reports. Nothing else on the unit can stand in for the boot part: the
-# port for the CarPlay cockpit video needs root, and the programs the mod wraps
-# run as other users (a start from the dio_manager wrapper was tried on such a
-# unit, 2026-11-26, and could not open the port).
-SMG=/mnt/app/eso/bin/servicemgrmibhigh
-smg_is_program() {
-    [[ -f "$1" ]] || return 1
-    [[ "$(dd if="$1" bs=1 skip=1 count=3 2>/dev/null)" == "ELF" ]]
-}
-if [[ ! -f "$SMG" ]]; then
-    print "modkit boot:       skipped ($SMG not found)"
-elif smg_is_program "$SMG" || smg_is_program "${SMG}0"; then
-    print "modkit boot:       OK (the ModKit starts the mod at boot)"
+# The wrappers go in last. A swap that did not go through is named again at
+# the end of the log (INSTALL_FAILED), so the run does not close with a bare
+# "Done." over it.
+INSTALL_FAILED=""
+swap_binary_for_wrapper gal || INSTALL_FAILED="$INSTALL_FAILED gal"
+
+# Android Auto additions in gal (aa_nav.so): the cockpit map follows the
+# cockpit view (aa_view_insets, on by default) and Android Auto's arrival
+# time in Audi's box (aa_arrival, on by default since 2026-12-14). The gal wrapper
+# preloads the library after the hook; its two switches are the markers
+# cluster/aa_insets_off and cluster/aa_arrival. A package without the library,
+# or both parts off, takes it away. The measuring library of the test packages
+# navprobe (aa_navprobe.so) goes in any case: it hooks the same functions.
+AANAV_SRC="$MOD_PATH/aa_nav/aa_nav.so"
+AANAV_DST="$CLUSTER_DIR/aa_nav.so"
+AANAV_OFF="$CLUSTER_DIR/aa_insets_off"
+AANAV_ETA="$CLUSTER_DIR/aa_arrival"
+AANAV_LINE_OFF="$CLUSTER_DIR/aa_arrival_line_off"
+AANAV_LINE_OLD="$CLUSTER_DIR/aa_arrival_line"     # aanav8 (test packages): the marker for the line kept
+if [[ -f "$CLUSTER_DIR/aa_navprobe.so" ]]; then
+    bk="$BACKUP_DIR/aa_navprobe.so.backup.$(ts)"
+    cp -p "$CLUSTER_DIR/aa_navprobe.so" "$bk" && rm -f "$CLUSTER_DIR/aa_navprobe.so" && print "aa navprobe:       removed $CLUSTER_DIR/aa_navprobe.so -> $bk (aa_nav.so does its work)" && note "remove $CLUSTER_DIR/aa_navprobe.so backup=$bk"
+fi
+for f in aa_navprobe_off aa_navprobe_version; do
+    [[ -f "$CLUSTER_DIR/$f" ]] && rm -f "$CLUSTER_DIR/$f" && print "aa navprobe:       removed $CLUSTER_DIR/$f" && note "remove $CLUSTER_DIR/$f"
+done
+if [[ -f "$AANAV_SRC" && ( $WANT_AA_INSETS -eq 1 || $WANT_AA_ARRIVAL -eq 1 ) ]]; then
+    install_file "$AANAV_SRC" "$AANAV_DST"
+    chmod 755 "$AANAV_DST" 2>/dev/null
+    if [[ $WANT_AA_INSETS -eq 1 ]]; then
+        [[ -f "$AANAV_OFF" ]] && rm -f "$AANAV_OFF" && note "remove $AANAV_OFF"
+        print "aa view insets:    ON (aa_view_insets=1, the default: Android Auto's cockpit map follows the cockpit view; if Android Auto freezes after view changes, aa_view_insets=0; active after the next MMI start)"
+    else
+        [[ -f "$AANAV_OFF" ]] || { : > "$AANAV_OFF" && chmod 644 "$AANAV_OFF" && note "add $AANAV_OFF"; }
+        print "aa view insets:    OFF (aa_view_insets=0: the map keeps the margins of the connection, as in beta 6)"
+    fi
+    if [[ $WANT_AA_ARRIVAL -eq 1 ]]; then
+        [[ -f "$AANAV_ETA" ]] || { : > "$AANAV_ETA" && chmod 644 "$AANAV_ETA" && note "add $AANAV_ETA"; }
+        print "aa arrival:        ON (Android Auto asked as protocol 4.3, its arrival time in Audi's box; active after the next MMI start)"
+    else
+        [[ -f "$AANAV_ETA" ]] && rm -f "$AANAV_ETA" && note "remove $AANAV_ETA"
+        print "aa arrival:        OFF (aa_arrival=0)"
+    fi
+    [[ -f "$AANAV_LINE_OLD" ]] && rm -f "$AANAV_LINE_OLD" && note "remove $AANAV_LINE_OLD"
+    if [[ $WANT_AA_LINE -eq 1 ]]; then
+        [[ -f "$AANAV_LINE_OFF" ]] && rm -f "$AANAV_LINE_OFF" && note "remove $AANAV_LINE_OFF"
+        print "aa arrival line:   KEPT with Audi Only (Google's arrival line at the bottom of the map; aa_arrival_line=0 pushes it below the cockpit)"
+    else
+        [[ -f "$AANAV_LINE_OFF" ]] || { : > "$AANAV_LINE_OFF" && chmod 644 "$AANAV_LINE_OFF" && note "add $AANAV_LINE_OFF"; }
+        print "aa arrival line:   OFF with Audi Only (aa_arrival_line=0: Google's arrival line below the cockpit, the car lower)"
+    fi
 else
-    print "modkit boot:       WARN $SMG is the start script of another patch and there is no ${SMG}0; the ModKit will stop with \"unknown patch state\" and cannot start the mod at boot"
-    typeset smg_other
-    for smg_other in "$SMG"?*; do
-        smg_is_program "$smg_other" && print "modkit boot:       the original start program seems to be $smg_other (left alone)"
+    if [[ -f "$AANAV_DST" ]]; then
+        bk="$BACKUP_DIR/aa_nav.so.backup.$(ts)"
+        cp -p "$AANAV_DST" "$bk" && rm -f "$AANAV_DST" && print "aa nav:            removed $AANAV_DST -> $bk" && note "remove $AANAV_DST backup=$bk"
+    fi
+    for f in "$AANAV_OFF" "$AANAV_ETA" "$AANAV_LINE_OFF" "$AANAV_LINE_OLD"; do
+        [[ -f "$f" ]] && rm -f "$f" && note "remove $f"
     done
-    if [[ $ALTSCREEN -eq 1 ]]; then
-        print "modkit boot:       the CarPlay map will not show in the cockpit on this unit: without the boot part the port for its video stays closed. The mod cannot work around the other patch"
+    if [[ -f "$AANAV_SRC" ]]; then
+        print "aa nav:            OFF (aa_view_insets=0 and aa_arrival=0)"
     fi
 fi
-
-swap_binary_for_wrapper gal
 
 # CarPlay hook (dio_manager wrapper + dio_cluster.so). On Porsche it is always
 # installed. On Audi it is opt-in via Mods/ClusterIntegration/enable_carplay.txt:
@@ -1628,16 +2085,43 @@ swap_binary_for_wrapper gal
 # benefit for an Android Auto user. Without the marker any earlier wrapper is
 # restored so the unit runs the stock dio_manager.
 if [[ $CARPLAY_HOOK -eq 1 ]]; then
-    swap_binary_for_wrapper dio_manager
-    print "carplay hook:      ON"
-else
-    if [[ -f "$APPS_DIR/dio_manager.real" ]]; then
-        bk="$BACKUP_DIR/dio_manager.wrapper.removed.$(ts)"
-        cp -p "$APPS_DIR/dio_manager" "$bk" 2>/dev/null
-        mv "$APPS_DIR/dio_manager.real" "$APPS_DIR/dio_manager" && \
-            print "restore original:  $APPS_DIR/dio_manager.real -> $APPS_DIR/dio_manager (carplay hook disabled)" && \
-            note "restore $APPS_DIR/dio_manager from=$APPS_DIR/dio_manager.real"
+    if swap_binary_for_wrapper dio_manager; then
+        print "carplay hook:      ON"
+    else
+        INSTALL_FAILED="$INSTALL_FAILED dio_manager"
+        print "carplay hook:      NOT installed (see the lines above)"
     fi
+else
+    case "$(wrapped_state dio_manager)" in
+        wrapped)
+            # the rename puts the original over the wrapper in one step
+            bk="$BACKUP_DIR/dio_manager.wrapper.removed.$(ts)"
+            cp -p "$APPS_DIR/dio_manager" "$bk" 2>/dev/null
+            if mv -f "$APPS_DIR/dio_manager.real" "$APPS_DIR/dio_manager"; then
+                print "restore original:  $APPS_DIR/dio_manager.real -> $APPS_DIR/dio_manager (carplay hook disabled)"
+                note "restore $APPS_DIR/dio_manager from=$APPS_DIR/dio_manager.real"
+            else
+                print -u2 "ERROR: could not rename $APPS_DIR/dio_manager.real to $APPS_DIR/dio_manager; the wrapper stays and keeps starting dio_manager.real"
+                INSTALL_FAILED="$INSTALL_FAILED dio_manager"
+            fi
+            ;;
+        newer)
+            retire_stale_real dio_manager || INSTALL_FAILED="$INSTALL_FAILED dio_manager"
+            ;;
+        resume)
+            # an install that was cut short: dio_manager.real is there, the
+            # wrapper never went in
+            if [[ -f "$APPS_DIR/dio_manager" ]]; then
+                rm -f "$APPS_DIR/dio_manager.real" && print "restore original:  $APPS_DIR/dio_manager is the unit's program already, removed the copy $APPS_DIR/dio_manager.real (carplay hook disabled)"
+            elif mv -f "$APPS_DIR/dio_manager.real" "$APPS_DIR/dio_manager"; then
+                print "restore original:  $APPS_DIR/dio_manager.real -> $APPS_DIR/dio_manager (carplay hook disabled)"
+                note "restore $APPS_DIR/dio_manager from=$APPS_DIR/dio_manager.real"
+            else
+                print -u2 "ERROR: could not rename $APPS_DIR/dio_manager.real to $APPS_DIR/dio_manager"
+                INSTALL_FAILED="$INSTALL_FAILED dio_manager"
+            fi
+            ;;
+    esac
     print "carplay hook:      OFF (Audi default; create Mods/ClusterIntegration/enable_carplay_hook.txt to install it with the Audi JAR)"
 fi
 
@@ -1780,5 +2264,17 @@ print "Backups:           $BACKUP_DIR (manifest.txt lists every change)"
 print "Diagnostics:       put diag.txt in Mods/ClusterIntegration/ and re-run to log without injecting (see README)"
 print "Rollback:          put uninstall.txt in Mods/ClusterIntegration/ and re-run the ModKit,"
 print "                   or over SSH: ksh $MOD_PATH/rollback.sh"
+if [[ ${MAP_TAKEN_OUT:-0} -eq 1 ]]; then
+    print "NOTE:              the CarPlay map was installed and this run took it out: the card has neither carplay_map=1"
+    print "                   in settings.txt nor the file enable_carplay_altscreen.txt. With the map went the phone's turn"
+    print "                   hints in box and head-up display and the recent calls. To get it back: carplay_map=1 in"
+    print "                   Mods/ClusterIntegration/settings.txt, then insert the card again."
+fi
+if [[ -n "$INSTALL_FAILED" ]]; then
+    print -u2 "ERROR: install incomplete, the wrapper is not in place for:$INSTALL_FAILED (the ERROR lines above say why)."
+    print -u2 "       For each name the unit runs what was at $APPS_DIR/NAME before this run; the rest of the mod is installed."
+    print "Done, with errors."
+    exit 5
+fi
 print "Done."
 

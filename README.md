@@ -23,9 +23,24 @@ This project is built on [fifthBro/mh2p-cluster](https://github.com/fifthBro/mh2
 - **Zoom with the steering-wheel roller** (CarPlay: Google Maps and Apple Maps; Waze ignores it). Each cockpit view remembers its zoom.
 - The map **stays in the cockpit** while the MMI shows the radio, the reverse camera or Audi menus (CarPlay).
 - The map **follows day and night**.
-- A **Smartphone Map** checkbox in the cockpit menu *Navigation* switches back to the Audi map.
+- A **Smartphone Cockpit** submenu in the cockpit menu *Navigation* switches while driving: back to the Audi map, and on P2711 and P2873 who shows the next turn, the flag, the turn animation and the automatic camera.
 - The Audi zoom scale and the traffic and satellite logos are hidden over the phone's map.
 - LawPaul's NavCompassIgnore is included, so the cockpit does not switch to the compass when a route starts.
+
+New in beta 7, on software P2711 and P2873:
+
+- **Smartphone Cockpit submenu**: the second row of the cockpit menu *Navigation*, below "Map", opens a list with everything the mod can switch while driving. It replaces the two checkbox rows of beta 6 and is there without a phone as well. Its rows: *Smartphone Map*, the choice *Route Info on Map*, *Destination Flag*, *Turn Animation* and *Auto Park Camera*, in German where the MMI is German.
+- **Route Info on Map** has four choices: *Phone Only* (the phone's turn card on its map, Audi's box in the other cockpit tabs; the default), *Phone and Audi* (Audi's box over the phone's map and CarPlay's turn card at the top centre), *Audi Only* (Audi's box everywhere, CarPlay leaves its turn card and arrival line out) and *Audi Hint Off Everywhere* (the phone's turn card on its map, no box).
+- The submenu ran with CarPlay on the development A6 (P2711), on an S6 C8 (P2873) and on an A6 C8 with the Asian software (P2873), and with Android Auto on a car on P2873. With Android Auto *Audi Only* takes Google's turn card off the cockpit map as well (`aa_arrival`, on by default) and gives the map the view's own area with Google's arrival line at its bottom (`aa_arrival_line=0` pushes the line below the cockpit); with `aa_arrival=0` Google's card stays, so *Audi Only* and *Phone and Audi* look the same there.
+- **Asian software** (`MH2p_AS_AUG35_P2873` and `MH2p_AS_AUG35_P2711`, Audi's navigation by ALPINE): the phone's next turn in Audi's box and the turn animation, with wireless CarPlay, seen with logs on three A6 C8, two on P2873 and one on P2711 ([#23](https://github.com/CrEaK/mh2p-cluster/issues/23), [#44](https://github.com/CrEaK/mh2p-cluster/issues/44)). The Smartphone Cockpit submenu sits in place of Audi's auto zoom submenu there; it ran with logs on one car so far (P2873). The head-up display arrow does not come there yet.
+- **Android Auto's cockpit map follows the cockpit view** (`aa_view_insets`, on by default): the large map, the view with the large gauges and the small window of the Performance layout each get their own layout from the phone. Seen on the development A6 (P2711) with a Pixel 7 in the large map and the view with the large gauges; the Performance windows not on a car yet. On one OPPO phone it froze Android Auto, see [Known limits](#known-limits).
+- **Android Auto's arrival time in Audi's box** (`aa_arrival`, on by default), seen on the development A6 and on a car on P2873.
+- **Audi's navigation takes over while CarPlay guides**: start a route in Audi's navigation while the phone guides, and Audi's box and now also the head-up display show Audi's guidance. Seen with logs on FranzMaier's car (P2873).
+- **Rear view in reverse gear**: with *Auto Park Camera* on (or `park_auto_camera=1`), engaging reverse gear while the camera shows the front view presses Audi's own rear view button once. Warning tones and the sensor popup stay as they are. The rear view in reverse gear ran on the development A6 (P2711); that it comes with *Auto Park Camera* has only been checked on the computer so far. `park_reverse_view=1` switches it on alone.
+- The turn animation also comes on cars whose box or head-up display windows Audi sets up differently (FranzMaier's car, P2873, with logs; one on P2711 by report).
+- Miles read "1.2 mi" instead of "1,2 mi" in the box and on the head-up display where the MMI's decimal mark cannot be read ([#24](https://github.com/CrEaK/mh2p-cluster/pull/24)).
+- The cockpit's call list no longer shows the calls of the previous connection after the iPhone connects again.
+- **EV routing, a trial**, off unless `ev_routing=1`: Apple Maps gets an e-tron as an electric vehicle, with state of charge and range, for the battery on arrival and charging stops. By andy83-projects, developed on his e-tron 55 (US, P2873). See [src/evroute/README.md](src/evroute/README.md).
 
 New in beta 6, on software P2711 and P2873:
 
@@ -33,7 +48,7 @@ New in beta 6, on software P2711 and P2873:
 - Also **the iPhone's recent calls and favourites** in the cockpit's call list and favourites list (the favourites through the options menu of the phone tab). Choosing one calls it through CarPlay.
 - **Turn animation**, on without any setting where the turn box or the head-up display arrow is: shortly before a turn Audi's box, and the head-up display, show the junction with an arrow and a bar that empties towards the turn, much like Audi's own guidance. Needs Audi's own navigation on the unit.
 - **CarPlay stays beside the parking sensors**, on without any setting: when Audi shows only the sensor picture on the right half of the MMI, CarPlay stays on the left instead of making way. Camera and park assist take the screen as before, and after the camera the MMI goes back to CarPlay instead of Audi's main menu. As an option (`park_auto_camera=1`) the camera opens by itself when the sensors come on while driving slowly.
-- **Turn Box on Map**: a second row in the cockpit menu *Navigation*, below *Smartphone Map*. Checked, Audi's box stays over the phone's map and CarPlay leaves out its own turn card and arrival line; unchecked, it is as before. It switches on the running connection and is kept.
+- **Audi's box over the phone's map** as an option: the box stays over the phone's map and CarPlay leaves out its own turn card and arrival line. It switches on the running connection and is kept (in beta 6 the checkbox row *Turn Box on Map*, now the choice *Audi Only* in the submenu above).
 - The distance to a turn 20 km or more away is shown in whole kilometres (seen on tester-02's S6).
 
 | ![The turn animation in Audi's box: the exit, the lanes and the bar that empties towards the turn](docs/img/cockpit-a6-turn-animation.jpg) | ![The turn animation on the head-up display: arrow, bar and street](docs/img/hud-turn-animation.jpg) |
@@ -67,7 +82,8 @@ What people have reported so far. A tick means the map shows in the cockpit and 
 | A6 C8 | `MH2p_ER_AUG35_P2711` | ✓ wireless and by cable | ✓ | development car |
 | A6 C8 2019 (US), head-up display | `MH2p_US_AUG35_P2711` | ✓ wireless | not reported | pbalazaar |
 | A6 C8 | P2711 | not reported | ✓ | ImSundee |
-| A6 C8 2020 | `MH2p_AS_AUG35_P2873` | ✓ wireless and by cable, all three layouts | not reported | brian06100227 |
+| A6 C8 2020 | `MH2p_AS_AUG35_P2873` | ✓ wireless and by cable, all three layouts; test packages for beta 7: the phone's turn in Audi's box (wireless) | not reported | brian06100227 ([#23](https://github.com/CrEaK/mh2p-cluster/issues/23)) |
+| A6 C8 | `MH2p_AS_AUG35_P2873` | ✓ wireless; test packages for beta 7: the phone's turn in Audi's box | not reported | fantao888 ([#23](https://github.com/CrEaK/mh2p-cluster/issues/23)) |
 | A6 C8 | `MH2p_ER_AUG35_P2873` | not reported | ✓, the picture smears at times ([#4](https://github.com/CrEaK/mh2p-cluster/issues/4)) | Lucain872 |
 | A6 C8 55 TFSI e 2020 | `MH2p_ER_AUG35_P2873` | ✓ wireless, beta 6 | not reported | yh49fnkzmh-design ([#30](https://github.com/CrEaK/mh2p-cluster/issues/30)) |
 | A6 C8 2018, small display between analogue dials (no full virtual cockpit) | `MH2p_ER_AUG33_P2711` | not tested (Android phone only) | ✓ with the picture moved in `config_overrides.txt` (`gal_h264.panX=0.35`, `gal_h264.panY=0.32`); tested with a build from October, not with beta 5 | DANNYB |
@@ -97,6 +113,8 @@ The turn box, the head-up display arrow and the flag have run on fewer cars: the
 
 The beta 6 parts have run on fewer cars still: CarPlay calls in the cockpit on the development A6 (P2711), Alex1907's Q8 (P2711) and tester-02's S6 (P2873), CarPlay beside the parking sensors on the development A6 only, the turn animation on that A6 and on the head-up displays of tester-02's S6 (P2873) and Alex1907's Q8 (P2711). Reports from other cars are very welcome.
 
+The beta 7 parts, likewise: each one is listed above with the cars it ran on. Several have run on one car only, and the rear view with *Auto Park Camera* only on the computer.
+
 **Your car is not in the list?** If it works, or does not, please open an [issue](https://github.com/CrEaK/mh2p-cluster/issues) with car, model year, MMI software version and phone, and it goes into this table. On other software versions than P2711 and P2873 CarPlay keeps working, but the cockpit keeps the Audi map: each version has to be checked against its own files first. If you want to help with yours, contact me through an issue.
 
 ## Install
@@ -121,15 +139,20 @@ Nothing has to be set. To change something, one file does it: copy `Mods/Cluster
 |---|---|
 | `carplay_map=1` | The CarPlay map in the cockpit. On without the file; `0` turns it off. |
 | `turn_box=0` | Turns off the phone's next turn in Audi's box next to the right dial (on by default on P2711 and P2873). |
-| `turn_box_on_map=1` | Shows the box in every cockpit tab. By default it makes way while the cockpit shows the phone's map and stays in the other tabs. The menu row *Turn Box on Map* switches the same while driving and wins once it was used. |
+| `turn_box_on_map=1` | Shows the box in every cockpit tab. By default it makes way while the cockpit shows the phone's map and stays in the other tabs. The choice *Route Info on Map* in the cockpit's *Smartphone Cockpit* submenu switches the same while driving. |
 | `hud_navigation=0` | Turns off arrow and distance on the head-up display (on by default on P2711 and P2873). |
 | `destination_flag=0` | Turns off Audi's picture with the flag near the destination. |
 | `carplay_phone=0` | Turns off CarPlay calls in the cockpit; the phone tab is Audi's again (on by default on P2711 and P2873). |
 | `turn_animation=0` | Turns off the turn animation (on by default with the box or the head-up display arrow). A number from 20 to 5000 sets from how many metres before the turn it starts (300 by default). |
 | `carplay_park_sensors=0` | Audi's parking rule again: CarPlay makes way for the sensor picture, Audi's main menu after the camera (on by default on P2711 and P2873). |
-| `park_auto_camera=1` | The camera opens by itself when the parking sensors come on while driving slowly. |
+| `park_auto_camera=1` | The camera opens by itself when the parking sensors come on while driving slowly, and shows the rear view when you engage reverse gear. |
+| `aa_view_insets=0` | Android Auto's cockpit map keeps the layout of the connection, as in beta 6. Only if Android Auto freezes after view changes. |
+| `ev_routing=1` | Trial: EV routing in Apple Maps for an e-tron, see above. |
 | `map_turn_card=0`, `map_arrival_line=0` | Leave the cockpit map free of the iPhone's own turn card and arrival line, useful with the box. |
 | `map_area_large=…`, `map_area_small=…` | Fit the picture when your cockpit hides part of the iPhone's cards. |
+| `cockpit_menu=0` | No *Smartphone Cockpit* submenu; the two checkbox rows of beta 6 are back in the navigation menu, and what the submenu stored does not count. |
+
+`settings.txt` decides what is installed; the submenu in the cockpit switches what is installed off and on again. Once a row was used there, it counts instead of the line in `settings.txt` until it is switched back in the cockpit, also after an update.
 
 An update does not overwrite your `settings.txt`. The single files of earlier versions (`enable_carplay_altscreen.txt`, `altscreen_conf.txt`) keep working. Every setting and file: [docs/options.md](docs/options.md).
 
@@ -155,17 +178,22 @@ For a problem with calls in the cockpit, put `carplay_phone_log=1` into `setting
 
 ## Known limits
 
-- Only P2711 and P2873 so far.
+- Only P2711 and P2873 so far, in Europe, the US and the Asian versions (`MH2p_AS_…`). On the Asian software the head-up display arrow does not come yet.
 - The iPhone never reports its zoom back, the mod counts roller steps. If the zoom of a view is off, zoom once by hand and it is remembered again.
-- Android Auto gets its layout once per connection, so one layout serves both cockpit views, and its cockpit map goes off while the MMI shows something else.
+- Android Auto's cockpit map goes off while the MMI shows something else.
+- Android Auto: the cockpit map follows the cockpit view. On one phone (OPPO Find X9 Ultra, Android Auto 18.3) Android Auto froze on both screens after a few view changes. If that happens to you, put `aa_view_insets=0` into `settings.txt`: the map then keeps the layout of the connection, as in beta 6, and one layout serves both cockpit views.
 - Android Auto: the picture can smear on some cars ([#4](https://github.com/CrEaK/mh2p-cluster/issues/4)).
 - If the CarPlay map does not come after connecting, reconnect, and please report it.
 - Android Auto has had less testing than CarPlay. Once, on leaving Android Auto, the MMI stayed black until the cable was pulled; it did not happen again. Please report it if you see it.
-- Android Auto gives no arrival time, so the turn box shows arrow and distance only.
 - With CarPlay the turn box, the head-up display arrow and the turn animation need wireless CarPlay. By cable the cockpit map and the calls work, but CarPlay hands the mod no turns.
 - The turn animation needs Audi's own navigation on the unit. On P2873 it has run on one car with a head-up display so far.
-- CarPlay calls in the cockpit: by cable the recent calls and the favourites come only while Bluetooth is on on the iPhone (calls, signal and the phone symbol work without it); mute by cable has not been tried yet. No contact pictures, no holding or swapping calls (CarPlay offers neither in the cockpit), and a second incoming call during a call is not shown in the cockpit. iOS hands a car at most 12 recent calls and leaves out calls of other apps (WhatsApp, for one). FaceTime favourites and favourites with only a mail address are not listed.
+- CarPlay calls in the cockpit: by cable the cockpit shows no recent calls and no favourites (calls, signal and the phone symbol work); mute by cable has not been tried yet. No contact pictures, no holding or swapping calls (CarPlay offers neither in the cockpit), and a second incoming call during a call is not shown in the cockpit. iOS hands a car at most 12 recent calls and leaves out calls of other apps (WhatsApp, for one). FaceTime favourites and favourites with only a mail address are not listed.
 - The turn box, the head-up display arrow and the flag need the hook in the navigation program and so work on P2711 and P2873 only. On the head-up display of other versions only the street name appears.
+- Rarely Audi's box stays empty until the MMI restarts. Please report it with the logs if you see it.
+- On some P2711 cars the phone tab shows "Please check SIM card" with the mod ([#50](https://github.com/CrEaK/mh2p-cluster/issues/50), [#51](https://github.com/CrEaK/mh2p-cluster/issues/51)). `carplay_phone=0` in `settings.txt` brings Audi's own phone tab back; logs with `carplay_phone_log=1` are welcome.
+- The smaller 10.25" cockpit shows no phone map; the turn box works there ([#6](https://github.com/CrEaK/mh2p-cluster/issues/6), [#50](https://github.com/CrEaK/mh2p-cluster/issues/50)).
+- CarPlay through an adapter or a smartbox gets no cockpit map, and the CarPlay screen on the MMI can look wrong with the mod. `carplay_map=0` brings the normal layout back ([#20](https://github.com/CrEaK/mh2p-cluster/issues/20), [#53](https://github.com/CrEaK/mh2p-cluster/issues/53)).
+- Cars without Audi's navigation activated have not been tested ([#51](https://github.com/CrEaK/mh2p-cluster/issues/51)).
 
 ## How it works, and more
 

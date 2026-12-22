@@ -134,6 +134,32 @@
  * (KOMOService.convertTimeToKOMO: Date and GregorianCalendar, here in GMT because the
  * value is local time already). What the clock gave is written to the log once.
  *
+ * Audi guides as well (komo27). While Audi's own navigation guides (rgActive of the extension), box and
+ * head-up display are its own, as the hook's scene already was (navhook8, "hands off"): no phone pair to the
+ * cockpit's view or the HUD handler, no turn animation. tester-02 (S6, P2873, Beta 6, 2026-12-08) started
+ * one navigation while the other guided: the phone's end took the HUD handler's guidance away
+ * (updateRgActive(false)) while Audi still guided, and the head-up display stayed empty until a route
+ * started anew; while both guided the box showed the phone's arrival and arrow without a distance. Now the
+ * phone's end only gives the navigation its pair back (updateKOMOFollowInfo) and its distance and street
+ * (refreshDistanceToNextManeuver); the watcher notices Audi starting or stopping within a round and sends
+ * the phone's turn again once Audi stopped. Not seen on a car yet.
+ *
+ * Android Auto's arrival (komo25). Android Auto's legacy turn messages carry no arrival, so the box showed
+ * none (komo14; on the car "0:00", Issue 21). aa_navprobe.so in gal (navprobe5) lets the phone send its
+ * modern navigation messages and writes the first destination's arrival to /tmp/aa_eta once a second
+ * ("eta=21:54 seconds=1030 meters=14552 display=15 unit=2"; A6 with a Pixel 7, 2026-12-07). The watcher
+ * reads that file while Android Auto guides and takes its seconds and metres as the CarPlay integration's
+ * updateTimeToDestination / updateDistanceToDestination are taken: the arrival is worked out from the car's
+ * clock as for CarPlay. A file that has not changed for AA_ETA_FRESH_MS counts as gone. Without the file
+ * nothing changes. komo26: "not changed for" is measured on Java's clock between two looks at the file, never
+ * as the file's time against Java's time: on the A6 the file said 1 January (the unit's own clock, the
+ * HMI's time comes from elsewhere) and komo25 took every file for stale and showed nothing (2026-12-08).
+ * komo28: komo26 (Android Auto's arrival) and komo27 (Audi guides as well) in one build, and the watcher
+ * lets TurnBoxSetting keep /tmp/aa_turncard_hidden in step with "Map: Audi" (Google's turn card, aanav5).
+ * komo29: without a distance the box's turn element carries no "in": tester-02 saw an "in" alone blink with
+ * Google Maps over CarPlay (S6, 2026-12-10), which sent no distance for two minutes after its start and
+ * each new manoeuvre's distance up to 0.8 s after its arrow.
+ *
  * Java 1.4 source level.
  */
 package de.audi.app.terminalmode.smartphone.androidauto2.nav;
@@ -142,9 +168,12 @@ import de.audi.atip.interapp.combi.bap.navi.data.CombiBAPNaviManeuverDescriptor;
 import de.audi.atip.interapp.combi.bap.navi.data.DistanceUnit;
 import de.audi.tghu.navi.app.osgi.wrapper.CombiBAPServiceNaviListenerWrapper;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FileReader;
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
@@ -154,7 +183,9 @@ import java.lang.reflect.Proxy;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
+import java.util.Hashtable;
 import java.util.TimeZone;
+import java.util.Vector;
 
 import org.dsi.ifc.komoview.ManeuverElement;
 import org.dsi.ifc.komoview.RouteInfoElement;
@@ -174,7 +205,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
     private static final String SHOW_MARKER = "/mnt/app/eso/bin/apps/cluster/komo_show";
     private static final String FOLLOW_FLAG = "/tmp/komo_follow";
     private static final String HOOK_SWITCH = "/mnt/app/eso/bin/apps/cluster/komo_hook";
-    private static final String BUILD = "komo23";
+    private static final String BUILD = "komo34";
     /* the dio_manager hook keeps this file from a CarPlay session's start to its end (altscreen.so "ui2" and later) */
     private static final String PHONE_SESSION = "/tmp/altscreen_session";
     private static boolean sessionSeen, sessionEver, videoSeen;
@@ -196,7 +227,56 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
     private static boolean destScene;
     /* the phone gave a distance after the manoeuvre last changed: the one before belongs to the turn just passed */
     private static boolean distFresh;
+    /*
+     * Roundabout hold. At a roundabout with its third exit the phone moved on to the next turn at the
+     * entry ("10 m"), and the head-up display showed that turn while the driver was still looking for the
+     * exit (Alex1907, Q8, CarPlay, 2026-12-06; at two roundabouts before it the phone said "leave the
+     * roundabout" first and moved on 5 to 7 s later). So when the phone leaves a roundabout manoeuvre for
+     * another one at 30 m or nearer, box, head-up display and turn animation keep the roundabout for the
+     * time the way round takes, guessed from the exit's direction (right-hand traffic: 90 degrees of arc
+     * for a right exit, 180 straight on, 270 for a left one; 3.5 s per 90 degrees, 4 to 12 s). It ends at
+     * once when the next turn is 150 m or nearer, the phone says "leave the roundabout", or the guidance
+     * ends. The file HOLD_OFF switches it off. kreisel3 (komo30): komo24 held 3 s per 90 degrees, 4 to 10 s,
+     * and on Alex1907's drives (2026-12-11, seven roundabouts, every one left by the phone 10 m before the
+     * entry and every hold ended by the time) straight on took some 8 to 10 s where 6 s were held, so
+     * kreisel3 held 4.5 s per 90 degrees, 5 to 15 s. kreisel4: on tester-02's S6 (P2873, dev9, 2026-12-13,
+     * six roundabouts, five holds ended by the time) the roundabout stayed 3 to 4 s after the exit with
+     * 9 s straight on; 3.5 s per 90 degrees, 4 to 12 s is between the two cars (7 s straight on).
+     */
+    private static final String HOLD_OFF = "/mnt/app/eso/bin/apps/cluster/roundabout_nohold";
+    /*
+     * bapgate1: while Audi's own navigation guides, the phone's integration sends nothing to the cluster over BAP.
+     * The shipped CarPlayClusterIntegration ends the phone's guidance with updateRGStatus(0), empty lanes and
+     * manoeuvre state 1 (doStopRouteGuidance), AndroidAutoClusterIntegration likewise (doClearCluster), without
+     * asking whether Audi's navigation guides. Audi's navigation tells the cluster of its own guidance over the same
+     * CombiBAPServiceNavi only when it starts. When Audi's navigation was started while the phone guided, iOS ended
+     * the phone's guidance 0.1 to 1 s later, the integration's "guidance off" came after Audi's "on", and cluster and
+     * head-up display fell back to their layout without navigation (FranzMaier, S6, P2873, dev29, 2026-12-18: photo
+     * of the head-up display with speed limit and speed back in the middle, Audi's box arrow then gone; Audi's route
+     * stopped and started by hand brought both back). Calls are still remembered: when Audi's navigation stops while
+     * the phone guides, the last call of each kind goes to the cluster again. This file turns the gate off.
+     */
+    private static final String BAP_GATE_OFF = "/mnt/app/eso/bin/apps/cluster/bap_gate_off";
+    private static final Vector BAP_FEEDS = new Vector();   /* the feeds in front of an integration's BAP service */
+    private static final int HOLD_AT_METERS = 30;
+    private static final int HOLD_NEAR_METERS = 150;
+    private static final long HOLD_MS_PER_QUARTER = 3500L;
+    private static final long HOLD_MIN_MS = 4000L;
+    private static final long HOLD_MAX_MS = 12000L;
+    private static long holdUntil;
+    private static int holds;
     private static final long WATCH_MS = 2000L;
+    /* komo31: a watcher round this much later than WATCH_MS is logged, at most LATE_LINES times per start */
+    private static final long LATE_MS = 3000L;
+    private static final int LATE_LINES = 20;
+    /* aa_navprobe.so (gal) writes Android Auto's arrival here, see komo25 above */
+    private static final String AA_ETA = "/tmp/aa_eta";
+    private static final long AA_ETA_FRESH_MS = 15000L;
+    private static long aaEtaStamp = -1L;
+    private static long aaEtaSize = -1L;
+    private static long aaEtaChangedAt;     /* Java's clock when the file last changed */
+    private static boolean aaEtaUsed;
+    private static boolean aaEtaNoted;      /* the first sight of the file is written down once */
     /* while the hook shows the follow scene: the current pair once more every so many watcher rounds */
     private static final int BEAT_ROUNDS = 2;
     private static int beat;
@@ -261,7 +341,14 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
     private static Object handler;
     private static Object ext;              /* NaviClusterCommonExtension */
     private static Object hudCaller;        /* its KOMOCaller for the HUD text path */
+    private static long offAt;              /* hudaus2: when the cockpit menu switched the display off, 0 = not */
+    private static int offLines;            /* hudaus2: looks written since then (offLook) */
+    private static boolean holdRg;          /* hudaus2: send() leaves the handler's guidance flag alone */
+    private static Object rgLater;          /* hudaus2: handler whose guidance flag goes off a round later */
+    private static final long RG_LATER_MS = 800L;
+    private static Object styleHandler;     /* hudaus3: the HUD handler whose view style was set to 255 */
     private static Object ourPair;          /* the array we handed to the handler last */
+    private static int keptLines;           /* komo33: lines about the phone's pair left in the handler */
     private static boolean textSent;
     private static long textValue = -1L;
     private static int textUnit = 255;
@@ -305,11 +392,17 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
     private static String lastState = "";
     private static String lastPush = "";
     private static boolean sentActive;
+    /* Audi's own navigation guided at the last push(): box and head-up display were left to it (komo27) */
+    private static boolean audiGuided;
     private static long pushes;
 
     private final Object target;
     private final String source;
     private final boolean view;             /* proxy in front of the cockpit's DSIKOMOView */
+    private final Hashtable bapLast = new Hashtable();  /* bapgate1: "name/args" -> { Method, Object[] } of the last call */
+    private final Vector bapOrder = new Vector();       /* bapgate1: those keys in the order first seen */
+    private boolean bapHeld;                            /* bapgate1: calls are being held back now */
+    private int bapHeldCalls;
 
     private HudTurnFeed(Object target, String source) {
         this(target, source, false);
@@ -339,8 +432,9 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
                 log("wrap " + source + ": " + service.getClass().getName() + " is not a CombiBAPServiceNavi, left alone");
                 return service;
             }
-            Object proxy = Proxy.newProxyInstance(ifc.getClassLoader(), new Class[] { ifc },
-                    new HudTurnFeed(service, source));
+            HudTurnFeed feed = new HudTurnFeed(service, source);
+            Object proxy = Proxy.newProxyInstance(ifc.getClassLoader(), new Class[] { ifc }, feed);
+            BAP_FEEDS.addElement(feed);
             fed = true;
             log("wrap " + source + ": feeding from " + service.getClass().getName() + ", level " + readLevel()
                     + ", cockpit box " + (komoOn() ? "on" : "off") + ", shown without an Audi route "
@@ -370,10 +464,14 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
                 throw e.getTargetException();
             }
         }
-        try {
-            result = method.invoke(this.target, args);
-        } catch (InvocationTargetException e) {
-            throw e.getTargetException();
+        if (this.bapHold(method, args)) {
+            result = null;
+        } else {
+            try {
+                result = method.invoke(this.target, args);
+            } catch (InvocationTargetException e) {
+                throw e.getTargetException();
+            }
         }
         try {
             this.tap(method.getName(), args);
@@ -381,6 +479,78 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             note("tap " + method.getName() + " failed: " + t);
         }
         return result;
+    }
+
+    /*
+     * bapgate1: true when the call is not to reach the cluster (Audi's navigation guides). Only the void update...
+     * calls of CombiBAPServiceNavi are held; the last call of each kind is remembered either way.
+     */
+    private boolean bapHold(Method method, Object[] args) {
+        String name = method.getName();
+        if (!name.startsWith("update") || method.getReturnType() != Void.TYPE) {
+            return false;
+        }
+        String key = name + "/" + (args != null ? args.length : 0);
+        synchronized (this.bapLast) {
+            if (this.bapLast.put(key, new Object[] { method, args }) == null) {
+                this.bapOrder.addElement(key);
+            }
+        }
+        boolean audi;
+        try {
+            audi = !new File(BAP_GATE_OFF).exists() && truth(findExt(), "rgActive");
+        } catch (Throwable t) {
+            audi = false;
+        }
+        if (!audi) {
+            if (this.bapHeld) {
+                this.bapHeld = false;
+                log("BAP: Audi's navigation does not guide, " + this.source + " reaches the cluster again ("
+                        + this.bapHeldCalls + " calls held back, now " + name + ")");
+            }
+            return false;
+        }
+        if (!this.bapHeld) {
+            this.bapHeld = true;
+            this.bapHeldCalls = 0;
+            log("BAP: Audi's navigation guides, " + this.source + "'s calls to the cluster are held back while it does"
+                    + " (first " + name + (args != null && args.length == 1 ? " " + args[0] : "") + ")");
+        }
+        this.bapHeldCalls++;
+        return true;
+    }
+
+    /* bapgate1: Audi's navigation stopped while the phone guides: the phone's last calls go to the cluster again. */
+    private static void bapReplay(String why) {
+        for (int i = 0; i < BAP_FEEDS.size(); i++) {
+            HudTurnFeed f = (HudTurnFeed) BAP_FEEDS.elementAt(i);
+            Object[] rg = (Object[]) f.bapLast.get("updateRGStatus/1");
+            Object[] rgArgs = rg != null ? (Object[]) rg[1] : null;
+            if (rgArgs == null || !(rgArgs[0] instanceof Integer) || ((Integer) rgArgs[0]).intValue() != 1) {
+                continue;                   /* this integration's phone does not guide */
+            }
+            int sent = 0;
+            String failed = "";
+            Vector keys;
+            synchronized (f.bapLast) {
+                keys = (Vector) f.bapOrder.clone();
+            }
+            for (int k = 0; k < keys.size(); k++) {
+                Object[] call = (Object[]) f.bapLast.get(keys.elementAt(k));
+                if (call == null) {
+                    continue;
+                }
+                try {
+                    ((Method) call[0]).invoke(f.target, (Object[]) call[1]);
+                    sent++;
+                } catch (Throwable t) {
+                    failed = failed + " " + keys.elementAt(k) + ": " + t;
+                }
+            }
+            f.bapHeld = false;
+            log("BAP: " + f.source + "'s last calls sent to the cluster again (" + sent + " of " + keys.size() + ", "
+                    + why + ")" + (failed.length() > 0 ? "; failed:" + failed : ""));
+        }
     }
 
     private void tap(String name, Object[] a) {
@@ -412,6 +582,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
                 boolean other = element != mainElement || dir != direction;
                 changed = other || !same(side, sideStreets);
                 if (other) {
+                    maybeHold("another manoeuvre", element);
                     passedDistance("another manoeuvre");
                 }
                 if (element != mainElement) {
@@ -472,6 +643,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
                 changed = !r.equals(road) || !s.equals(signPost);
                 if (!r.equals(road) && road.length() > 0) {
                     /* two manoeuvres with the same arrow in a row: the road is all that tells them apart */
+                    maybeHold("another road to turn into", mainElement);
                     passedDistance("another road to turn into");
                 }
                 road = r;
@@ -551,6 +723,58 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         bargraphOn = false;
     }
 
+    /* BAP main elements of a roundabout (roundabouts, squares, prepare roundabout), as TurnAnimation.icon() */
+    private static boolean roundabout(int element) {
+        return element == 21 || element == 22 || element == 23 || element == 24 || element == 29;
+    }
+
+    /* LOCK held, before passedDistance(): the phone leaves a roundabout manoeuvre at its entry, see holdUntil */
+    private static void maybeHold(String why, int newElement) {
+        if (holdUntil != 0L || rgStatus != 1 || phoneGone || !roundabout(mainElement) || !distFresh
+                || newElement == 26 || newElement == 27) {
+            return;                         /* 26/27: the phone's next manoeuvre is leaving the roundabout itself */
+        }
+        int m = nextMeters();
+        if (m < 0 || m > HOLD_AT_METERS) {
+            return;
+        }
+        try {
+            if (new File(HOLD_OFF).exists()) {
+                return;
+            }
+        } catch (Throwable t) {
+        }
+        int deg = TurnAnimation.degrees(direction);    /* clockwise, -180 < deg <= 180; 0 = straight on */
+        int arc = 180 - deg;
+        long ms = arc * HOLD_MS_PER_QUARTER / 90L;
+        if (ms < HOLD_MIN_MS) {
+            ms = HOLD_MIN_MS;
+        }
+        if (ms > HOLD_MAX_MS) {
+            ms = HOLD_MAX_MS;
+        }
+        holdUntil = System.currentTimeMillis() + ms;
+        ++holds;
+        log("roundabout: the phone moved on " + m + " m before it (" + why + ", element " + mainElement + " exit "
+                + deg + " deg): its arrow stays for up to " + ms + " ms (" + holds + " so far)");
+    }
+
+    /* LOCK held. Why the roundabout hold is over, or null while it goes on. */
+    private static String holdEnd() {
+        if (rgStatus != 1 || phoneGone) {
+            return "the guidance ended";
+        }
+        if (mainElement == 26 || mainElement == 27) {
+            return "the phone says leave the roundabout";
+        }
+        int m = nextMeters();
+        if (distFresh && m >= 0 && m <= HOLD_NEAR_METERS) {
+            return "the next turn is " + m + " m away";
+        }
+        long left = holdUntil - System.currentTimeMillis();
+        return left <= 0L ? "time up" : null;
+    }
+
     /** The distance calls that reached the proxy so far; FarDistance* read it before handing the integration a distance. */
     public static int distanceCalls() {
         return distCalls;
@@ -608,6 +832,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
      * what they sent when a route ends and send the next route's manoeuvre in full.
      */
     private static void forgetRoute() {
+        holdUntil = 0L;
         destScene = false;
         distFresh = false;
         mainElement = -1;
@@ -625,6 +850,104 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         destUnit = 0;
         destInfo = null;
         lastDest = "";
+        aaEtaStamp = -1L;
+        aaEtaSize = -1L;
+        aaEtaUsed = false;
+    }
+
+    /*
+     * LOCK held, from the watcher. Android Auto's arrival from aa_navprobe.so (komo25): while Android Auto
+     * guides, the seconds and metres in /tmp/aa_eta are the destination's, as CarPlay's integration gives
+     * them. A stale file takes them back.
+     */
+    private static void aaArrival() {
+        File f = new File(AA_ETA);
+        if (!aaEtaNoted && f.exists()) {
+            aaEtaNoted = true;
+            log("Android Auto's arrival file is there (" + AA_ETA + ", file time " + f.lastModified() + ", Java "
+                    + System.currentTimeMillis() + "); last source " + lastSource + ", guidance " + rgStatus
+                    + (phoneGone ? ", phone gone" : ""));
+        }
+        if (!"AndroidAuto".equals(lastSource) || rgStatus != 1 || phoneGone) {
+            return;
+        }
+        long mod = f.lastModified();
+        long size = f.length();
+        long now = System.currentTimeMillis();
+        boolean fresh = mod != aaEtaStamp || size != aaEtaSize;
+        if (fresh) {
+            aaEtaStamp = mod;
+            aaEtaSize = size;
+            aaEtaChangedAt = now;
+        }
+        if (mod == 0L || (!fresh && now - aaEtaChangedAt > AA_ETA_FRESH_MS)) {
+            if (aaEtaUsed) {
+                aaEtaUsed = false;
+                destSec = -1L;
+                destMeters = -1;
+                log("Android Auto's arrival: " + AA_ETA + (mod == 0L ? " gone" : " unchanged for "
+                        + (now - aaEtaChangedAt) / 1000L + " s") + ", not shown any more");
+                push("AndroidAuto arrival gone");
+            }
+            return;
+        }
+        if (!fresh) {
+            return;
+        }
+        String line = null;
+        BufferedReader r = null;
+        try {
+            r = new BufferedReader(new FileReader(f));
+            line = r.readLine();
+        } catch (IOException e) {
+            return;
+        } finally {
+            if (r != null) {
+                try {
+                    r.close();
+                } catch (IOException e) {
+                }
+            }
+        }
+        long sec = longValue(line, "seconds=");
+        long m = longValue(line, "meters=");
+        long unit = longValue(line, "unit=");
+        if (sec < 0L && m < 0L) {
+            return;
+        }
+        /* Android Auto's units: 1 m, 2 km, 3 km (one decimal), 4 mi, 5 mi (one decimal), 6 ft, 7 yd */
+        int u = unit >= 4L && unit <= 7L ? 4 : 0;
+        boolean changed = sec != destSec || (int) m != destMeters || u != destUnit || !aaEtaUsed;
+        if (!aaEtaUsed) {
+            log("Android Auto's arrival from " + AA_ETA + ": " + line + " (file time " + mod + ", Java " + now + ")");
+        }
+        aaEtaUsed = true;
+        destSec = sec;
+        destMeters = (int) m;
+        destUnit = u;
+        if (changed) {
+            push("AndroidAuto arrival");
+        }
+    }
+
+    /* the number after key in line, or -1 */
+    private static long longValue(String line, String key) {
+        if (line == null) {
+            return -1L;
+        }
+        int i = line.indexOf(key);
+        if (i < 0) {
+            return -1L;
+        }
+        i += key.length();
+        int j = i;
+        while (j < line.length() && Character.isDigit(line.charAt(j))) {
+            ++j;
+        }
+        if (j == i || j - i > 12) {
+            return -1L;
+        }
+        return Long.parseLong(line.substring(i, j));
     }
 
     private static boolean same(byte[] a, byte[] b) {
@@ -666,6 +989,14 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         if (turn == null || !komoOn()) {
             return args;
         }
+        /*
+         * komo27: Audi's navigation guides (started while the phone guides, before the next push or watcher
+         * round took clusterTurn away): its pair goes through as it is. On tester-02's S6 its first pairs got
+         * the phone's arrow for 3 s (2026-12-08, 302 s).
+         */
+        if (truth(ext, "rgActive")) {
+            return args;
+        }
         RouteInfoElement[] out = mix(in, turn);
         long n = ++swapped;
         if (n == 1 || n % 50 == 0) {
@@ -680,6 +1011,9 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
      * a route in a second app had started (2026-11-27), while the pairs kept going out.
      */
     private static void viewCall(String name, Object[] args) {
+        if ("setKomoViewStyle".equals(name) && args != null && args.length == 1 && args[0] instanceof Number) {
+            TurnAnimation.viewStyle(((Number) args[0]).intValue());     /* the box's style follows it (CMD_BOX_VIEW) */
+        }
         if ("toString".equals(name) || "hashCode".equals(name) || "equals".equals(name) || viewCalls >= 300) {
             return;
         }
@@ -697,7 +1031,8 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         RouteInfoElement first = audi != null && audi.length > 0 && audi[0] != null ? copy(audi[0]) : blankFirst();
         RouteInfoElement second = copy(turn);
         String prefix = audiPrefix;
-        second.distancePrefix = prefix != null ? prefix : "in";
+        /* no number, no "in": the box would show it alone (komo29) */
+        second.distancePrefix = turn.distance < 0 ? "" : prefix != null ? prefix : "in";
         /* the turn element went without a mark only for a far distance (markFor()) */
         second.decimalMark = turn.distance >= 0 && turn.decimalMark == null ? null : decimalMark();
         first.distanceToManeuver = second.distanceToManeuver;   /* as updateNextManeuver() does */
@@ -707,15 +1042,18 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
 
     private static boolean komoOn() {
         try {
-            return new File(KOMO_MARKER).exists();
+            return new File(KOMO_MARKER).exists() && ModSettings.on(ModSettings.TURN_BOX, true);
         } catch (Throwable t) {
             return false;
         }
     }
 
-    /* LOCK held. The phone's state changed: send it to the cockpit's view, or hand the box back. */
-    private static void cluster(String why) {
-        boolean active = komoOn() && rgStatus == 1 && mainElement >= 0;
+    /*
+     * LOCK held. The phone's state changed: send it to the cockpit's view, or hand the box back. While Audi's
+     * navigation guides (audi) the box is its own: clusterTurn goes, and its pairs pass unchanged (komo27).
+     */
+    private static void cluster(String why, boolean audi) {
+        boolean active = komoOn() && rgStatus == 1 && mainElement >= 0 && !audi;
         if (!active && !clusterSent && clusterTurn == null) {
             return;
         }
@@ -730,9 +1068,9 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             return;
         }
         try {
-            RouteInfoElement[] audi = audiPair;
-            RouteInfoElement[] out = active ? mix(audi, turn) : audi;
-            if (out == null && showOn()) {
+            RouteInfoElement[] pair = audiPair;
+            RouteInfoElement[] out = active ? mix(pair, turn) : pair;
+            if (out == null && showOn() && !audi) {
                 out = new RouteInfoElement[] { blank(), blank() };      /* the hook needs a call to notice the end */
             }
             if (out != null) {
@@ -743,7 +1081,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             String line = active
                     ? "turn element " + mainElement + " direction " + direction + ", road \"" + road + "\""
                     : (out == null ? "handed back (the navigation sent none)"
-                            : out == audi ? "handed back (the navigation's last pair)" : "handed back (blank pair)");
+                            : out == pair ? "handed back (the navigation's last pair)" : "handed back (blank pair)");
             if (!line.equals(lastBox)) {
                 lastBox = line;
                 log("cockpit box " + clusterPushes + " (" + why + "): " + line
@@ -757,7 +1095,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
 
     private static boolean showOn() {
         try {
-            return new File(SHOW_MARKER).exists();
+            return new File(SHOW_MARKER).exists() && ModSettings.on(ModSettings.TURN_BOX, true);
         } catch (Throwable t) {
             return false;
         }
@@ -904,6 +1242,22 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             }
         }
         return !new File(TAB_SWITCH).exists();
+    }
+
+    /**
+     * A row of the cockpit menu's "Smartphone Cockpit" submenu was switched (ModSettings: box, head-up display,
+     * flag, animation). The switches are read where they are used, as the switch files are; this only makes
+     * the watcher look at once and tells the animation. No LOCK, never throws, and no file of the log: the
+     * caller is the HMI's thread, and a write to the log on the flash can hang for seconds (A6, 2026-12-08,
+     * menue7: the menu stood still for 4.7 s behind one), so the line goes to a thread of its own.
+     */
+    public static void settingChanged(String what) {
+        later("cockpit menu: " + what);
+        boxOnMapChanged();
+        try {
+            TurnAnimation.settingChanged();
+        } catch (Throwable t) {
+        }
     }
 
     /** The menu row was switched (TurnBoxSetting): the watcher looks at once. No LOCK, never throws. */
@@ -1139,9 +1493,19 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         if (!destScene) {
             int m = nextMeters();
             try {
-                destScene = distFresh && m >= 0 && m <= DEST_METERS && new File(DEST_SWITCH).exists();
+                destScene = distFresh && m >= 0 && m <= DEST_METERS && new File(DEST_SWITCH).exists()
+                        && ModSettings.on(ModSettings.FLAG, true);
             } catch (Throwable t) {
                 destScene = false;
+            }
+        } else {
+            /* the menu's Destination Flag switched off while the flag is up: it goes at once (tester-02,
+             * S6, dev9, 2026-12-13: it stayed until the next route) */
+            try {
+                if (!ModSettings.on(ModSettings.FLAG, true)) {
+                    destScene = false;
+                }
+            } catch (Throwable t) {
             }
         }
         return destScene;
@@ -1216,20 +1580,40 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
 
     /* LOCK held */
     private static void push(String why) {
+        if (holdUntil != 0L) {
+            String end = holdEnd();
+            if (end == null) {
+                return;                     /* the roundabout stays on box, head-up display and animation */
+            }
+            holdUntil = 0L;
+            log("roundabout: hold over (" + end + "), the phone's turn now (" + why + ")");
+        }
         try {
             destRefresh();
         } catch (Throwable t) {
             destInfo = null;
             note("working out the phone's arrival failed: " + t);
         }
+        /*
+         * komo27: while Audi's own navigation guides, box and head-up display are its own (the hook's scene
+         * already was, navhook8). Nothing of the phone goes to the cockpit's view, the HUD handler or the turn
+         * animation; the phone's route data is kept, so it comes back when Audi stops and the phone still guides.
+         */
+        boolean audi = truth(findExt(), "rgActive");
+        boolean phone = rgStatus == 1 && mainElement >= 0 && !phoneGone;
+        if (audi != audiGuided && phone) {
+            log(audi ? "Audi's navigation guides: box and head-up display are its own while it does (" + why + ")"
+                    : "Audi's navigation does not guide: the phone's turn goes to box and head-up display (" + why + ")");
+        }
+        audiGuided = audi;
         followFlag(why);
-        cluster(why);
+        cluster(why, audi);
         showBox(why);
-        numberWatch(why);
-        TurnAnimation.update(rgStatus == 1 && !phoneGone, mainElement, direction, sideStreets, nextMeters(),
+        numberWatch(why, audi);
+        TurnAnimation.update(rgStatus == 1 && !phoneGone && !audi, mainElement, direction, sideStreets, nextMeters(),
                 distanceText(), "CarPlay".equals(lastSource));
         int level = readLevel();
-        boolean active = level > 0 && rgStatus == 1 && mainElement >= 0;
+        boolean active = level > 0 && rgStatus == 1 && mainElement >= 0 && !audi;
         if (!active && !sentActive) {
             return;                         /* nothing of ours is on the display */
         }
@@ -1237,7 +1621,23 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         if (h == null) {
             return;
         }
-        send(h, level, active, why);
+        if (level == 0 && sentActive) {
+            /* the cockpit menu switched the display off and the phone's call came before the watcher: as there */
+            holdRg = true;
+            try {
+                send(h, level, active, audi, why);
+            } finally {
+                holdRg = false;
+            }
+            rgLater = audi ? null : h;
+            if (!audi) {
+                styleOff(h);
+            }
+            offAt = System.currentTimeMillis();
+            offLines = 0;
+            return;
+        }
+        send(h, level, active, audi, why);
     }
 
     /*
@@ -1245,8 +1645,8 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
      * one line each time the number comes back: tester-02 saw a short "in" alone now and then (S6,
      * 2026-12-02), and the log said nothing about each distance. At most 300 lines a run.
      */
-    private static void numberWatch(String why) {
-        boolean shown = rgStatus == 1 && mainElement >= 0 && !phoneGone;
+    private static void numberWatch(String why, boolean audi) {
+        boolean shown = rgStatus == 1 && mainElement >= 0 && !phoneGone && !audi;
         boolean missing = shown && distValue < 0;
         long now = System.currentTimeMillis();
         if (missing && noNumberSince == 0) {
@@ -1256,19 +1656,24 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             if (noNumberLines < 300) {
                 ++noNumberLines;
                 log("box and head-up display without a distance for " + (now - noNumberSince) + " ms (from "
-                        + noNumberWhy + " to " + why + (shown ? ", now \"" + distanceText() + "\")" : ", guidance ended)"));
+                        + noNumberWhy + " to " + why + (shown ? ", now \"" + distanceText() + "\")"
+                                : audi ? ", Audi's navigation guides)" : ", guidance ended)"));
             }
             noNumberSince = 0;
         }
     }
 
-    /* LOCK held */
-    private static void send(Object h, int level, boolean active, String why) {
+    /*
+     * LOCK held. audi: Audi's own navigation guides. Then the handler's "guidance runs" is the navigation's
+     * and stays as it is (komo27): taking it back left tester-02's head-up display empty while Audi guided
+     * (S6, 2026-12-08), because the navigation tells the handler only when its own guidance changes.
+     */
+    private static void send(Object h, int level, boolean active, boolean audi, String why) {
         RouteInfoElement first = null;
         RouteInfoElement second = null;
         String back = "";
         try {
-            if (active != sentActive) {
+            if (active != sentActive && (active || !audi) && !holdRg) {
                 call(h, "updateRgActive", new Class[] { Boolean.TYPE },
                         new Object[] { active ? Boolean.TRUE : Boolean.FALSE });
             }
@@ -1279,7 +1684,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
                 call(h, "setRouteInfo", new Class[] { pair.getClass() }, new Object[] { pair });
                 ourPair = pair;
             } else {
-                back = handBack(h);
+                back = handBack(h, audi);
             }
             sentActive = active;
             ++pushes;
@@ -1287,13 +1692,13 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             note("handing the turn to the HUD handler failed: " + t);
             return;
         }
-        String text = text(active);
+        String text = active || !audi ? text(active) : audiText();
         /* one line per manoeuvre, not per distance step: the log is small */
         String line = active
                 ? "turn element " + mainElement + " direction " + direction
                         + " side streets " + (second.maneuverDescriptor.length - 1)
                         + ", road \"" + road + "\""
-                : "cleared (" + back + ")";
+                : "cleared (" + back + (audi ? ", Audi guides: its guidance flag left alone" : "") + ")";
         if (!line.equals(lastPush)) {
             lastPush = line;
             log("push " + pushes + " (" + why + "): " + line
@@ -1325,11 +1730,15 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
     }
 
     /* The phone's guidance ended: let the navigation put its own pair back, as its updateKOMOFollowInfo() does. */
-    private static String handBack(Object h) throws Throwable {
+    private static String handBack(Object h, boolean audi) throws Throwable {
+        Object old = ourPair;
         ourPair = null;
         if (ext != null) {
             try {
                 call(ext, "updateKOMOFollowInfo", new Class[0], new Object[0]);
+                if (audi && old != null && field(h, "routeInfoElements") == old) {
+                    return keptPair(h);
+                }
                 return "navigation's own pair restored";
             } catch (Throwable t) {
                 note("updateKOMOFollowInfo() failed, sending a blank pair: " + t);
@@ -1339,6 +1748,36 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         call(h, "setRouteInfo", new Class[] { pair.getClass() }, new Object[] { pair });
         ourPair = pair;
         return "blank pair";
+    }
+
+    /*
+     * komo33. Audi's navigation took over and updateKOMOFollowInfo() left the phone's last pair in the HUD handler:
+     * FranzMaier's head-up display (S6, P2873, dev31, 2026-12-18, in his garage, Audi's guidance "offroad") showed
+     * the phone's right arrow and Google's street after 4 of 9 switches from Google Maps to Audi, then nothing; the
+     * one switch that drew Audi's arrow had Audi's pair there. The stock method sets the handler's pair last, after
+     * the cockpit's, inside a catch-all, so a failure on the way leaves ours. The navigation's own cockpit pair
+     * (the one it sent last through the view proxy: the same follow element, and while offroad the same second
+     * element as for the head-up display) goes to the handler instead, a blank pair when there is none yet.
+     */
+    private static String keptPair(Object h) throws Throwable {
+        RouteInfoElement[] own = audiPair;
+        boolean mine = own != null && own.length == 2 && own[0] != null && own[1] != null;
+        RouteInfoElement[] pair = mine ? new RouteInfoElement[] { own[0], own[1] }
+                : new RouteInfoElement[] { blank(), blank() };
+        call(h, "setRouteInfo", new Class[] { pair.getClass() }, new Object[] { pair });
+        if (keptLines < 20) {
+            ++keptLines;
+            Object follow = null;
+            try {
+                follow = field(ext, "followInfoRIE");
+            } catch (Throwable t) {
+            }
+            log("HUD handler: the phone's pair was still there after updateKOMOFollowInfo() (followInfoRIE "
+                    + (follow == null ? "null" : "set") + "), sent " + (mine ? "the navigation's cockpit pair " : "a blank pair ")
+                    + describePair(pair, true));
+        }
+        return mine ? "navigation's cockpit pair put in, its own had not replaced ours"
+                : "blank pair put in, its own had not replaced ours";
     }
 
     /*
@@ -1379,6 +1818,49 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             note("the HUD text path failed: " + t);
             return "text path: failed";
         }
+    }
+
+    /*
+     * LOCK held. The phone's turn leaves while Audi's navigation guides (komo27): text(false) would write
+     * -1 / 255 / false and no street over Audi's distance. The navigation's own refreshDistanceToNextManeuver()
+     * (protected, stock) sends its last distance and street to the head-up display's caller again, as it does
+     * itself at every distance step; failing that, the text is left to its next step.
+     */
+    private static String audiText() {
+        if (!textSent) {
+            return "text path: the navigation's";
+        }
+        textSent = false;
+        Object x = ext;
+        if (x == null) {
+            return "text path: left to the navigation (no extension)";
+        }
+        try {
+            callDeclared(x, "refreshDistanceToNextManeuver");
+            return "text path: the navigation's own distance and street sent again";
+        } catch (Throwable t) {
+            note("refreshDistanceToNextManeuver() failed, the text is left to the navigation's next step: " + t);
+            return "text path: left to the navigation";
+        }
+    }
+
+    /* A method without arguments, also a protected or private one, looked up through the superclasses. */
+    private static Object callDeclared(Object o, String name) throws Throwable {
+        for (Class c = o.getClass(); c != null; c = c.getSuperclass()) {
+            Method m;
+            try {
+                m = c.getDeclaredMethod(name, new Class[0]);
+            } catch (NoSuchMethodException e) {
+                continue;
+            }
+            m.setAccessible(true);
+            try {
+                return m.invoke(o, new Object[0]);
+            } catch (InvocationTargetException e) {
+                throw e.getTargetException();
+            }
+        }
+        throw new NoSuchMethodException(name);
     }
 
     /* NaviClusterCommonExtension.convertBAP2KOMONavDistanceUnit of the stock code */
@@ -1448,7 +1930,16 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         if (mark == null) {
             mark = ownDecimal;
         }
-        return mark != null ? mark : ",";
+        if (mark != null) {
+            return mark;
+        }
+        /* Neither mark known: imperial units mean an English HMI, where a comma read "1,2 mi" (US e-tron,
+         * P2873, CarPlay, 2026-12-06). BAP units: 2 yd, 3 ft, 4/7 mi, 5 quarter mi; destUnit 4 is miles. */
+        return imperialUnit(distUnit) || destUnit == 4 ? "." : ",";
+    }
+
+    private static boolean imperialUnit(int unit) {
+        return unit == 2 || unit == 3 || unit == 4 || unit == 5 || unit == 7;
     }
 
     /*
@@ -1775,10 +2266,14 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             Thread t = new Thread(new HudTurnFeed(null, "watch"), "HudTurnFeedWatch");
             t.setDaemon(true);
             /*
-             * One below normal. At the lowest priority the first change of the cockpit's tab was answered after
-             * five seconds while the unit was still starting (A6, 2026-11-28), the later ones within the second.
+             * Normal priority (komo31). At the lowest priority the first change of the cockpit's tab was answered
+             * after five seconds while the unit was still starting (A6, 2026-11-28); one below normal still left
+             * the watcher without CPU for 20 to 70 s while the HMI started (A6, 2026-12-10: the hook's lines of
+             * 43 and 78 s copied at 105 s, no beat in between), so a phone that guided from the start got its box
+             * only with its next turn, up to 75 s late. QNX schedules strictly by priority; KombiMapGuard had the
+             * same at minimum priority. The watcher's round is short.
              */
-            t.setPriority(Thread.NORM_PRIORITY - 1);
+            t.setPriority(Thread.NORM_PRIORITY);
             t.start();
         } catch (Throwable t) {
             log("watcher not started: " + t);
@@ -1786,7 +2281,9 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
     }
 
     public void run() {
+        int late = 0;
         for (;;) {
+            long t0 = System.currentTimeMillis();
             try {
                 synchronized (WAKE) {
                     if (!woken) {
@@ -1797,6 +2294,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             } catch (Throwable t) {
                 return;
             }
+            long t1 = System.currentTimeMillis();
             try {
                 synchronized (LOCK) {
                     watch();
@@ -1804,9 +2302,17 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             } catch (Throwable t) {
                 note("watch failed: " + t);
             }
+            long t2 = System.currentTimeMillis();
             try {
                 hookLog();
             } catch (Throwable t) {
+            }
+            long t3 = System.currentTimeMillis();
+            /* komo31: a round much later than WATCH_MS, and where the time went (CPU or a call that blocked) */
+            if (t3 - t0 > WATCH_MS + LATE_MS && late < LATE_LINES) {
+                ++late;
+                log("watcher: a round took " + (t3 - t0) + " ms (waiting " + (t1 - t0) + ", watch " + (t2 - t1)
+                        + ", hook log " + (t3 - t2) + "; " + late + " so far)");
             }
         }
     }
@@ -1822,6 +2328,24 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             unhookCluster();
         }
         phoneWatch();
+        /*
+         * komo27: Audi's navigation started or stopped while the phone guides. Nothing at the phone changes
+         * then, so the watcher sends the new state: the box and the head-up display go to Audi, or the phone's
+         * turn comes back with "guidance runs" for the HUD handler (Audi's end took it away there).
+         */
+        boolean audiNow = truth(ext, "rgActive");
+        if (!audiNow && audiGuided && rgStatus == 1 && !phoneGone && !new File(BAP_GATE_OFF).exists()) {
+            bapReplay("watch: Audi's navigation stopped");
+        }
+        if (audiNow != audiGuided && rgStatus == 1 && mainElement >= 0 && !phoneGone) {
+            push("watch: Audi's navigation " + (audiNow ? "started" : "stopped"));
+        }
+        aaArrival();
+        TurnBoxSetting.syncAaCardNow(System.currentTimeMillis());
+        TurnAnimation.laneWatch("watch");   /* lanediag1: lanes outside the animation, log only */
+        if (holdUntil != 0L && holdEnd() != null) {
+            push("watch");                  /* the roundabout hold ran out with nothing new from the phone */
+        }
         if (followFlag("watch")) {
             tick();
             beat = 0;
@@ -1838,9 +2362,49 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         showBox("watch");
         watchBox();
         int level = readLevel();
+        if (styleHandler != null && (level > 0 || audiNow || rgStatus != 1 || phoneGone)) {
+            styleBack(level > 0 ? "the cockpit menu switched it on" : audiNow ? "Audi's navigation guides"
+                    : "the phone's guidance ended");
+        }
         if (level == 0) {
+            /*
+             * The head-up display was switched off in the cockpit menu while ours was on it: hand it back now,
+             * not with the phone's next call (tester-02, S6, 2026-12-14: 9 s later; a parked car sends nothing).
+             */
+            Object h0 = sentActive ? findHandler() : null;
+            if (h0 != null) {
+                /*
+                 * hudaus2: the picture first, the handler's guidance flag a watcher round later. With both at
+                 * once tester-02's display kept the last arrow and street until the next turn (2026-12-15).
+                 */
+                holdRg = true;
+                try {
+                    send(h0, 0, false, truth(ext, "rgActive"), "watch: head-up display switched off");
+                } finally {
+                    holdRg = false;
+                }
+                rgLater = truth(ext, "rgActive") ? null : h0;
+                if (rgLater != null) {
+                    styleOff(h0);
+                }
+                offAt = System.currentTimeMillis();
+                offLines = 0;
+            } else if (rgLater != null && System.currentTimeMillis() - offAt >= RG_LATER_MS) {
+                Object h1 = rgLater;
+                rgLater = null;
+                try {
+                    call(h1, "updateRgActive", new Class[] { Boolean.TYPE }, new Object[] { Boolean.FALSE });
+                    log("head-up display off: the handler's guidance flag off now, "
+                            + (System.currentTimeMillis() - offAt) + " ms after the picture; " + handlerState(h1));
+                } catch (Throwable t) {
+                    note("head-up display off: updateRgActive(false) failed: " + t);
+                }
+            }
+            offLook(h0 != null ? h0 : findHandler());
             return;
         }
+        offAt = 0L;
+        rgLater = null;
         Object h = findHandler();
         if (h == null) {
             return;
@@ -1862,7 +2426,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
             s = str(field(c, "turnToInfo"));
             textOurs = textSent && d == textValue && u == textUnit && v == textValid && s.equals(textRoad);
         }
-        boolean again = ours && !audi;
+        boolean again = ours && !audi && holdUntil == 0L;     /* while a roundabout is held, the pair is the old one */
         if (!pairOurs) {
             if (again) {
                 ++replaced;
@@ -1894,7 +2458,7 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         }
         if (again) {
             if (!pairOurs) {
-                send(h, level, true, "watch");      /* sends the text as well */
+                send(h, level, true, false, "watch");   /* sends the text as well; again means Audi does not guide */
             } else if (!textOurs) {
                 text(true);
             }
@@ -2035,6 +2599,85 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         }
     }
 
+    /*
+     * hudaus2, a look only: what the head-up display's handler and text path hold right after the cockpit
+     * menu switched it off, 2 s and 10 s later. tester-02 (S6, P2873, 2026-12-15, dev13): with the display
+     * off it still showed a street name, the speed limit stayed moved to the right, and the street changed
+     * while driving. Ours is cleared at once (distance -1, street ""); the navigation sends its current
+     * street to the same caller at any time (updateCurrentStreet, stock). This shows which of them it is.
+     */
+    private static void offLook(Object h) {
+        if (offAt == 0L || offLines >= 3) {
+            return;
+        }
+        long age = System.currentTimeMillis() - offAt;
+        if (offLines == 1 && age < 2000L || offLines == 2 && age < 10000L) {
+            return;
+        }
+        ++offLines;
+        Object c = hudCaller;
+        String t = "no HUD caller";
+        if (c != null) {
+            t = "distance " + opt(c, "distanceToNextManeuver") + " unit " + opt(c, "distanceToNextManeuverUnit")
+                    + " valid " + opt(c, "distanceToNextManeuverValidity") + ", turn to \"" + str(opt(c, "turnToInfo"))
+                    + "\" sign \"" + str(opt(c, "signPost")) + "\", current street \"" + str(opt(c, "currentStreet"))
+                    + "\", rgMode " + opt(c, "rgMode") + ", view enabled " + opt(c, "komoEnabled") + " visible "
+                    + opt(c, "komoVisible");
+        }
+        String p = "no handler";
+        if (h != null) {
+            try {
+                p = describePair(field(h, "routeInfoElements"), true) + "; " + handlerState(h);
+            } catch (Throwable x) {
+                p = "pair not readable: " + x;
+            }
+        }
+        log("head-up display off, " + age + " ms after: text path " + t + "; handler " + p
+                + "; navigation rgActive " + truth(ext, "rgActive") + " turnToStreetValid " + truth(ext, "turnToStreetValid"));
+    }
+
+    /*
+     * hudaus3. With the cockpit menu's Head-up Display off while the phone guides and Audi's navigation
+     * does not, the display's navigation goes off as with Audi's own setting: the handler's view gets style
+     * 255, which MOSTHUDKDKHandler.onHudSettingChanged() sends for hudSetting 0 (5 for 2, 6 for 1).
+     * tester-02 (S6, P2873, 2026-12-16, dev20): with the handler left at style 5 the display kept Audi's
+     * current street (the navigation sends it to the text path at all times, the log showed "turn to \"\""
+     * and the current street) and the speed limit moved to the right; without a route, and with Audi's
+     * navigation switched off on the display, nothing of that shows (his video). updateRgActive() only
+     * stores a field.
+     */
+    private static void styleOff(Object h) {
+        try {
+            Object v = field(h, "dsiKOMOView");
+            if (v == null) {
+                log("head-up display off: no view service, its navigation style left alone");
+                return;
+            }
+            call(v, "setKomoViewStyle", new Class[] { Integer.TYPE }, new Object[] { new Integer(255) });
+            styleHandler = h;
+            log("head-up display off: its navigation style set to 255, as Audi's own setting \"off\" ("
+                    + handlerState(h) + ")");
+        } catch (Throwable t) {
+            note("head-up display off: setKomoViewStyle(255) failed: " + t);
+        }
+    }
+
+    /* hudaus3: the style the driver's setting asks for again (the handler's own getKomoViewStyle()) */
+    private static void styleBack(String why) {
+        Object h = styleHandler;
+        styleHandler = null;
+        try {
+            Object st = callDeclared(h, "getKomoViewStyle");
+            Object v = field(h, "dsiKOMOView");
+            if (v != null && st instanceof Integer) {
+                call(v, "setKomoViewStyle", new Class[] { Integer.TYPE }, new Object[] { st });
+            }
+            log("head-up display: its navigation style back to " + st + " (" + why + ")");
+        } catch (Throwable t) {
+            note("head-up display: setting the navigation style back failed: " + t);
+        }
+    }
+
     /* a field that tells something extra: "?" where a build does not have it */
     private static Object opt(Object o, String name) {
         try {
@@ -2083,10 +2726,17 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         }
     }
 
-    /* 0 = off (no marker), 1 = main arrow, 2 = with side streets; an empty marker counts as 1 */
+    /*
+     * 0 = off (no marker), 1 = main arrow, 2 = with side streets; an empty marker counts as 1. The cockpit
+     * menu's row "Head-up Display" could switch it off while the marker was there; since komo34 there is no such
+     * row (ModSettings.on answers "installed" for it), so the hudaus code below runs no more.
+     */
     private static int readLevel() {
         FileInputStream in = null;
         try {
+            if (!ModSettings.on(ModSettings.HUD, true)) {
+                return 0;
+            }
             File f = new File(MARKER);
             if (!f.exists()) {
                 return 0;
@@ -2184,9 +2834,60 @@ public final class HudTurnFeed implements InvocationHandler, Runnable {
         }
     }
 
+    /* lines handed over by a thread that must not wait for the log file (later) */
+    private static final java.util.Vector NOTES = new java.util.Vector();
+    private static Thread noteWriter;
+
+    /**
+     * Writes a line to the log from a thread of its own, with the time of the call. For callers that
+     * must not wait for the file. Never throws; without the thread the line is written at once.
+     */
+    static void later(String line) {
+        String text;
+        try {
+            text = System.currentTimeMillis() / 1000L + " s  " + line + "\n";
+        } catch (Throwable t) {
+            return;
+        }
+        try {
+            synchronized (NOTES) {
+                if (noteWriter == null) {
+                    Thread w = new Thread("hud-feed notes") {
+                        public void run() {
+                            for (;;) {
+                                String next;
+                                synchronized (NOTES) {
+                                    while (NOTES.isEmpty()) {
+                                        try {
+                                            NOTES.wait();
+                                        } catch (InterruptedException e) {
+                                        }
+                                    }
+                                    next = (String) NOTES.elementAt(0);
+                                    NOTES.removeElementAt(0);
+                                }
+                                write(next);
+                            }
+                        }
+                    };
+                    w.setDaemon(true);
+                    w.start();
+                    noteWriter = w;
+                }
+                NOTES.addElement(text);
+                NOTES.notifyAll();
+            }
+        } catch (Throwable t) {
+            write(text);
+        }
+    }
+
     /* package: TurnAnimation writes to the same log */
     static void log(String line) {
-        String text = System.currentTimeMillis() / 1000L + " s  " + line + "\n";
+        write(System.currentTimeMillis() / 1000L + " s  " + line + "\n");
+    }
+
+    private static void write(String text) {
         synchronized (HudTurnFeed.class) {
             String path = new File(LOG_DIR).isDirectory() ? LOG_MAIN : LOG_TMP;
             FileOutputStream out = null;

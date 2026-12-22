@@ -40,6 +40,10 @@
 #include "lane_guidance.h"
 #include "lane_panel.h"
 #include "text.h"   /* mh2p-cluster: distance text */
+#ifdef PLATFORM_MH2P
+#include "hud_output.h"   /* mh2p-cluster: CMD_HUD_TURNS */
+#include "box_output.h"   /* mh2p-cluster: CMD_BOX_VIEW */
+#endif
 
 #define FLAG_ATLAS_LOCAL_PATH      "./flag_atlas.rgba"
 #ifndef FLAG_ATLAS_PRODUCTION_PATH  /* mh2p-cluster: set at build time, or --flag= */
@@ -781,6 +785,14 @@ int main(int argc, char **argv) {
                 text_decode(cmd.payload, &g_text);
                 g_engine.dirty = 1;
                 break;
+#ifdef PLATFORM_MH2P
+            case CMD_HUD_TURNS:
+                hud_output_set_turns(cmd.payload[0]);
+                break;
+            case CMD_BOX_VIEW:
+                box_output_set_view(cmd.payload[0]);
+                break;
+#endif
             case CMD_VISIBLE_AREA:
                 if (render_set_visible_area((cmd.payload[0] << 8) | cmd.payload[1],
                         (cmd.payload[2] << 8) | cmd.payload[3],

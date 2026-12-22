@@ -28,6 +28,10 @@
  * Only with the switch file, and only while the turn animation is installed:
  * without our renderer nobody would show a box at all.
  *
+ * RENAME_HUD 0 (defined before the include) leaves "60" alone: the Asian
+ * firmware's navigation (komo_as.c) renames its box window only, our renderer
+ * leaves the head-up display to it there.
+ *
  * The including file provides say() and writable().
  */
 #ifndef KOMO_ID_RENAME_H
@@ -38,6 +42,9 @@
 #include <string.h>
 
 #define RENAME_PROP_ID_STRING 20    /* SCREEN_PROPERTY_ID_STRING */
+#ifndef RENAME_HUD
+#define RENAME_HUD 1
+#endif
 
 typedef int (*rename_fn_set_cv)(void *win, int pname, int len, const char *param);
 static rename_fn_set_cv rename_real_set_cv;
@@ -47,7 +54,7 @@ static int rename_count;
 static int rename_set_cv(void *win, int pname, int len, const char *param)
 {
     if (pname == RENAME_PROP_ID_STRING && param != NULL && len == 2 && param[1] == '0'
-            && (param[0] == '2' || param[0] == '6')) {
+            && (param[0] == '2' || (RENAME_HUD && param[0] == '6'))) {
         char alias[4];
         int rc;
         alias[0] = 'A'; alias[1] = param[0]; alias[2] = param[1]; alias[3] = '\0';
@@ -179,8 +186,9 @@ static int rename_arm(const char *switch_file, const char *anim_file)
     }
     n = rename_patch_import("dint_create_window", "screen_set_window_property_cv", (uintptr_t)rename_set_cv);
     if (n > 0) {
-        say("rename: armed, libdisplayinit's screen_set_window_property_cv goes through here (%d slot%s): the "
-            "windows \"20\" and \"60\" will be named \"A20\" and \"A60\"", n, n == 1 ? "" : "s");
+        say("rename: armed, libdisplayinit's screen_set_window_property_cv goes through here (%d slot%s): %s",
+            n, n == 1 ? "" : "s", RENAME_HUD ? "the windows \"20\" and \"60\" will be named \"A20\" and \"A60\""
+            : "the window \"20\" will be named \"A20\", \"60\" stays");
     }
     return n > 0;
 }

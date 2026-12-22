@@ -612,6 +612,7 @@ static struct {
     int phys_w, phys_h;
     int area[2][4];                     /* 0 = large map view, 1 = big gauges */
     int sport[2][4];                    /* the same two for a cockpit with the dial in the centre */
+    int sport_wide[4];                  /* sport large map with the phone's turn card on the right, see SPORT_WIDE */
     int zoom_invert;
     int zoom_restore, zoom_per_view, zoom_max, zoom_step_ms;
     int speedlimit;
@@ -716,6 +717,15 @@ static void load_conf(void) {
      * picture as it is. */
     g_conf.sport[0][0] = 500; g_conf.sport[0][1] = 155; g_conf.sport[0][2] = 940; g_conf.sport[0][3] = 380;
     g_conf.sport[1][0] = 54;  g_conf.sport[1][1] = 155; g_conf.sport[1][2] = 480; g_conf.sport[1][3] = 370;
+    /* SPORT_WIDE: in the large sport view nothing of Audi's sits right of the
+     * map but the speed at the bottom, so with the phone's own turn card on
+     * the right (no Audi box over the map) the area reaches further right and
+     * ends higher: card in the top right corner, arrival line above the speed
+     * (A6 C8, P2711, Performance, Google Maps, 2026-12-12, tried by hand
+     * through /tmp/altscreen.conf; wish of a tester on an RS model). With
+     * Audi's box over the map the phone's card is off or at the top in the
+     * middle, and the map stays centred in sport_large. */
+    g_conf.sport_wide[0] = 500; g_conf.sport_wide[1] = 155; g_conf.sport_wide[2] = 1220; g_conf.sport_wide[3] = 350;
     f = fopen(CONF_TMP, "r");
     if (!f) f = fopen(CONF_PATH, "r");
     if (f) {
@@ -728,6 +738,7 @@ static void load_conf(void) {
             else if (!strcmp(line, "small")) parse_ints(eq + 1, g_conf.area[1], 4);
             else if (!strcmp(line, "sport_large")) parse_ints(eq + 1, g_conf.sport[0], 4);
             else if (!strcmp(line, "sport_small")) parse_ints(eq + 1, g_conf.sport[1], 4);
+            else if (!strcmp(line, "sport_wide")) parse_ints(eq + 1, g_conf.sport_wide, 4);
             else if (!strcmp(line, "zoom_invert")) g_conf.zoom_invert = atoi(eq + 1);
             else if (!strcmp(line, "zoom_restore")) g_conf.zoom_restore = atoi(eq + 1);
             else if (!strcmp(line, "zoom_per_view")) g_conf.zoom_per_view = atoi(eq + 1);
@@ -774,21 +785,23 @@ static void load_conf(void) {
         /* also where a tester without a shell can read it: the session log
          * goes to the card's Logs folder */
         slog("cockpit skin %s (small stage offset %d): %s view areas; standard large %d,%d %dx%d, "
-             "small %d,%d %dx%d; sport large %d,%d %dx%d, small %d,%d %dx%d",
+             "small %d,%d %dx%d; sport large %d,%d %dx%d (wide %d,%d %dx%d), small %d,%d %dx%d",
              name, off, sp ? "sport" : "standard",
              g_conf.area[0][0], g_conf.area[0][1], g_conf.area[0][2], g_conf.area[0][3],
              g_conf.area[1][0], g_conf.area[1][1], g_conf.area[1][2], g_conf.area[1][3],
              g_conf.sport[0][0], g_conf.sport[0][1], g_conf.sport[0][2], g_conf.sport[0][3],
+             g_conf.sport_wide[0], g_conf.sport_wide[1], g_conf.sport_wide[2], g_conf.sport_wide[3],
              g_conf.sport[1][0], g_conf.sport[1][1], g_conf.sport[1][2], g_conf.sport[1][3]);
     }
     plog("conf: phys %dx%d mm, large %d,%d %dx%d, small %d,%d %dx%d, sport large %d,%d %dx%d, "
-         "sport small %d,%d %dx%d, zoom_invert %d, "
+         "sport wide %d,%d %dx%d, sport small %d,%d %dx%d, zoom_invert %d, "
          "zoom_restore %d, zoom_per_view %d, zoom_max %d, zoom_step_ms %d, speedlimit %d, eta %d, turncard %d, "
          "keyframe_ms %d%s%s%s",
          g_conf.phys_w, g_conf.phys_h, g_conf.area[0][0], g_conf.area[0][1], g_conf.area[0][2],
          g_conf.area[0][3], g_conf.area[1][0], g_conf.area[1][1], g_conf.area[1][2],
          g_conf.area[1][3], g_conf.sport[0][0], g_conf.sport[0][1], g_conf.sport[0][2],
-         g_conf.sport[0][3], g_conf.sport[1][0], g_conf.sport[1][1], g_conf.sport[1][2],
+         g_conf.sport[0][3], g_conf.sport_wide[0], g_conf.sport_wide[1], g_conf.sport_wide[2],
+         g_conf.sport_wide[3], g_conf.sport[1][0], g_conf.sport[1][1], g_conf.sport[1][2],
          g_conf.sport[1][3], g_conf.zoom_invert, g_conf.zoom_restore, g_conf.zoom_per_view,
          g_conf.zoom_max, g_conf.zoom_step_ms,
          g_conf.speedlimit, g_conf.eta, g_conf.turncard, g_conf.keyframe_ms, g_conf.url[0] ? ", url " : "", g_conf.url,
@@ -811,31 +824,35 @@ static int current_view(void) {
 static void *build_cluster(int night) {
     void *d = ap.dict_new(NULL, 0, ap.key_cb, ap.val_cb);
     void *props = ap.arr_new(NULL, 1, ap.arr_cb);
-    void *areas = ap.arr_new(NULL, 4, ap.arr_cb);
+    void *areas = ap.arr_new(NULL, 5, ap.arr_cb);
     void *adj = ap.arr_new(NULL, 0, ap.arr_cb);
-    void *full, *center, *sfull, *scenter;
+    void *full, *center, *sfull, *scenter, *swide;
     int view;
     load_conf();
     view = current_view();
     if (view < 0) view = 1;             /* big-gauge area lies inside both views */
     /* view areas 0 and 1: large map and big gauges; 2 and 3: the same two for
-     * a layout with the dial in the centre. The driver can change the layout
-     * at any time, updateViewArea then selects the other pair. */
+     * a layout with the dial in the centre; 4: the large map of that layout
+     * with the phone's turn card on the right (SPORT_WIDE, area_index()). The
+     * driver can change the layout at any time, updateViewArea then selects
+     * the other pair. */
     view += 2 * read_skin(NULL, NULL, 0);
     full = view_area(g_conf.area[0][0], g_conf.area[0][1], g_conf.area[0][2], g_conf.area[0][3]);
     center = view_area(g_conf.area[1][0], g_conf.area[1][1], g_conf.area[1][2], g_conf.area[1][3]);
     sfull = view_area(g_conf.sport[0][0], g_conf.sport[0][1], g_conf.sport[0][2], g_conf.sport[0][3]);
     scenter = view_area(g_conf.sport[1][0], g_conf.sport[1][1], g_conf.sport[1][2], g_conf.sport[1][3]);
+    swide = view_area(g_conf.sport_wide[0], g_conf.sport_wide[1], g_conf.sport_wide[2], g_conf.sport_wide[3]);
     void *sid = cstr(CL_STREAM);
     void *streams = sid ? stream_list(sid) : NULL;
     void *res = NULL;
 
-    if (!d || !props || !areas || !adj || !full || !center || !sfull || !scenter || !streams) goto out;
+    if (!d || !props || !areas || !adj || !full || !center || !sfull || !scenter || !swide || !streams) goto out;
     if (arr_add_str(props, "Instrument Cluster")) goto out;
     ap.arr_add(areas, full);
     ap.arr_add(areas, center);
     ap.arr_add(areas, sfull);
     ap.arr_add(areas, scenter);
+    ap.arr_add(areas, swide);
     if (set_str(d, "name", "Instrument Cluster") || set_int(d, "type", ALT_TYPE) ||
         set_int(d, "maxFPS", 30) ||
         set_int(d, "widthPixels", CL_W) || set_int(d, "heightPixels", CL_H) ||
@@ -848,7 +865,7 @@ static void *build_cluster(int night) {
     res = d;
     d = NULL;
 out:
-    rel(d); rel(props); rel(areas); rel(adj); rel(full); rel(center); rel(sfull); rel(scenter);
+    rel(d); rel(props); rel(areas); rel(adj); rel(full); rel(center); rel(sfull); rel(scenter); rel(swide);
     rel(sid); rel(streams);
     if (!res) plog("cluster display dictionary incomplete");
     return res;
@@ -878,7 +895,7 @@ static int g_session_gen;               /* counts those control SETUPs */
 static int g_zoom_gen;                  /* session whose saved zoom was restored */
 static int g_zoom_net;                  /* steps the phone's zoom is off its default, this session */
 static int g_night_dio = -1;            /* last night mode dio_manager set, -1 = none yet */
-static void *g_night_session;           /* the session it set it for */
+static void *g_night_session;           /* the session it set it for (kept for the log; any session's value counts) */
 static int g_night_advert = -1;         /* night mode the cluster display was advertised with */
 
 typedef struct receiver {
@@ -1212,9 +1229,19 @@ static int send_cmd(void *session, const char *type, const char *url) {
     return send_cmd_int(session, type, url, NULL, 0, 0);
 }
 
+/* The view area for cockpit view v (0 large map, 1 big gauges), layout sp
+ * (1 = dial in the centre) and the last showUI URL: 4 instead of 2 when the
+ * phone draws its own turn card on the right (rightAligned: no Audi box over
+ * the map, see SPORT_WIDE). */
+static int area_index(int v, int sp, int card_right) {
+    int i = v + 2 * sp;
+    return i == 2 && card_right ? 4 : i;
+}
+
 /* Shows view area 0 (large map) or 1 (big gauges), 2 or 3 for the same two
- * in a layout with the dial in the centre; the areas are declared in /info,
- * the iPhone moves its cards into the selected safe rectangle. */
+ * in a layout with the dial in the centre, 4 for the sport large map with the
+ * phone's turn card on the right; the areas are declared in /info, the
+ * iPhone moves its cards into the selected safe rectangle. */
 static int send_view_area(void *session, int index) {
     void *cmd = ap.dict_new(NULL, 0, ap.key_cb, ap.val_cb);
     void *params = ap.dict_new(NULL, 0, ap.key_cb, ap.val_cb);
@@ -1226,7 +1253,7 @@ static int send_view_area(void *session, int index) {
         !set_str(cmd, "type", "updateViewArea") && !set_val(cmd, "params", params))
         rc = ap.send_cmd(session, cmd, (void *)cmd_done, (void *)"updateViewArea");
     plog("command updateViewArea %d (%s%s) sent: rc=%d", index, index & 1 ? "big gauges" : "large map",
-         index >= 2 ? ", sport" : "", rc);
+         index == 4 ? ", sport, wide" : index >= 2 ? ", sport" : "", rc);
     rel(adj);
     rel(params);
     rel(cmd);
@@ -1361,6 +1388,7 @@ static void *cmd_main(void *arg) {
     int have_ctl, tick = 0, kf1 = -1, kf2 = -1, last_kf = 0, ui_sent = 0, kf_asked = 0, ctl_logged = 0;
     long ui_mt = 0, ui_sz = -1;
     int view = -1, cv = -1, sport = -1, zoom = 0, steps;   /* view area index; cockpit view 0/1 */
+    int card_right = 0;                 /* the last showUI asked for the phone's turn card on the right */
     int vnet[2] = { 0, 0 }, saved[2] = { 0, 0 }, cur, net = 0, lim;
     int follow_at = -1, following = 0, restoring = 0, zoom_tick = -1;
     long zoom_pos = -1;
@@ -1376,6 +1404,7 @@ static void *cmd_main(void *arg) {
             char ui[200];
             cluster_url(ui, sizeof(ui));
             send_cmd(rx->session, "showUI", ui);
+            card_right = strstr(ui, "rightAligned") != NULL;
             usleep(200 * 1000);
             send_cmd(rx->session, "forceKeyFrame", NULL);
             g_kf_sent++;
@@ -1384,12 +1413,11 @@ static void *cmd_main(void *arg) {
             {
                 int night = -1;
                 pthread_mutex_lock(&g_mtx);
-                if (g_night_session == rx->session && g_night_dio >= 0 &&
-                    g_night_dio != g_night_advert)
+                if (g_night_dio >= 0 && g_night_dio != g_night_advert)
                     night = g_night_advert = g_night_dio;
                 pthread_mutex_unlock(&g_mtx);
                 if (night >= 0) {
-                    plog("night mode %d set since /info, sent for the cluster display", night);
+                    slog("night mode %d set since /info, sent for the cluster display", night);
                     send_cmd_int(rx->session, "setNightMode", NULL, "nightMode", night, 0);
                 }
             }
@@ -1422,9 +1450,9 @@ static void *cmd_main(void *arg) {
                 }
                 sport = sp;
             }
-            if (v >= 0 && v + 2 * sp != view) {
+            if (v >= 0 && area_index(v, sp, card_right) != view) {
                 cv = v;
-                view = v + 2 * sp;
+                view = area_index(v, sp, card_right);
                 send_view_area(rx->session, view);
                 if (follow_at >= 0 && follow_at < tick + TICKS(ZOOM_RESTORE_GAP_MS))
                     follow_at = tick + TICKS(ZOOM_RESTORE_GAP_MS);
@@ -1505,6 +1533,7 @@ static void *cmd_main(void *arg) {
                 if (url[0]) {
                     plog("showUI from %s", SHOWUI_TMP);
                     send_cmd(rx->session, "showUI", url);
+                    card_right = strstr(url, "rightAligned") != NULL;
                     rx->kf_now = 1;
                 }
             }
@@ -2081,15 +2110,25 @@ void *AirPlayCopyServerInfo(void *a0, void *a1, void *a2, void *a3) {
     if (!info || !enabled || !ap_ready()) return info;
 
     /* The stock value is dio_manager's start-up night mode and is never
-     * updated; once dio_manager has set the mode for this session, that wins. */
-    night = get_int(info, "nightMode", &err) ? 1 : 0;
-    pthread_mutex_lock(&g_mtx);
-    if (g_night_session == a0 && g_night_dio >= 0 && g_night_dio != night) {
-        night = g_night_dio;
-        set_int(info, "nightMode", night);
+     * updated. Once dio_manager has set a mode, that wins, also when it set
+     * it for an earlier session: it calls only when the car switches, and a
+     * session that starts after the switch would get the start-up mode
+     * (tester-02's S6, 2026-12-12: Google Maps dark in the cockpit at noon,
+     * no switch logged in that session). */
+    {
+        int stock, car;
+        night = stock = get_int(info, "nightMode", &err) ? 1 : 0;
+        pthread_mutex_lock(&g_mtx);
+        car = g_night_dio;
+        if (g_night_dio >= 0 && g_night_dio != night) {
+            night = g_night_dio;
+            set_int(info, "nightMode", night);
+        }
+        g_night_advert = night;
+        pthread_mutex_unlock(&g_mtx);
+        slog("cockpit display announced with night mode %d (dio_manager's start-up value %d, the car's last %d)",
+             night, stock, car);
     }
-    g_night_advert = night;
-    pthread_mutex_unlock(&g_mtx);
     displays = get_val(info, "displays");
     if (!is_type(displays, ap.arr_type) || ap.arr_count(displays) < 1 ||
         !is_type(ap.arr_at(displays, 0), ap.dict_type)) {

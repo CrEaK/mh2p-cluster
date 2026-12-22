@@ -56,6 +56,52 @@
  * as they are: status 2 = recommended, directions in signed degrees), and to
  * the log when they change. CMD_CLEAR takes the row away with the picture.
  *
+ * Lane diagnosis (lanediag1, 2026-12-15, log only). Apple Maps shows lanes at
+ * junctions where the car only goes straight on ("keep straight", 50 m); for
+ * the iPhone these are no manoeuvres, so the animation does not run there and
+ * the lanes were neither shown nor logged (Issue 23, an A6 on Asian
+ * firmware). laneWatch() reads the same lane set while CarPlay guides and the
+ * animation is not shown, from send() and every round of HudTurnFeed's
+ * watcher (2 s), and logs each change with the prefix "lane diag (no
+ * animation": showing, lane_active, lane_count, the lanes, the distance to the
+ * phone's turn and the state file's dist_to_maneuver. dio_cluster.so writes no
+ * distance or text of its own for the lane set (its strings: lane_active,
+ * lane_count, lane_<i>_pos/_dir/_status/_angles, lane_guidance_showing).
+ * Nothing is sent to the renderer for it.
+ *
+ * The bar with a phone that counts in steps (an S6's driver, 2026-12-03: with
+ * Google Maps over CarPlay the bar jumped at 300, 200 and 100 m). Above 100 m
+ * Google Maps gives the distance every 100 m only, below that every 10 m; the
+ * bar's 16 boxes stand for the threshold, so it lost about five at once. Such a
+ * phone is known by its distances, not by its name: a distance at least
+ * STEP_MIN below the one before, both under 1000 m, the new one a hundred
+ * (or 90 above one: 299 m cut to tens) and 100 m or more. From then on, until
+ * the guidance ends, the bar runs on between two distances at the speed the
+ * last two gave, and waits where the next one is expected.
+ *
+ * Google rounds (A6, 2026-12-09: from "100 m" to "90 m" took half as long as
+ * from "200 m" to "100 m", so "100 m" comes at about 150 m): a hundred that
+ * follows the hundred above it is taken as ROUND_UP more ("300 m" is 349 m, the
+ * moment the rounded distance changed), and the bar runs on from there to
+ * ROUND_DOWN below the hundred, where the next one comes (249 m: "200 m"), and
+ * from 149 m to 100 m, where the 10 m steps begin. So the bar follows the way
+ * to the turn, not the rounded number, and does not stand at 100 m. A hundred
+ * that does not follow the one above it (after a manoeuvre's first distance,
+ * which is exact: 220, then a late "200") is taken as it is. The speed is the
+ * 100 m between two such hundreds by the time between them, or the way from
+ * the manoeuvre's exact first distance; only from 20 m and 0.3 s on, only
+ * between 1 and 70 m/s, none at a new manoeuvre. It is measured, not the car's:
+ * a car that stops at a light between two distances has a bar that runs to
+ * where the next distance is expected and waits there.
+ *
+ * A phone that counts finely (Apple Maps: every 10 m) never gets there and its
+ * bar is drawn from its distances alone, as before; one that goes back to fine
+ * steps above 100 m is taken at its word again. Only the bar: the number in the
+ * header and what shows and hides the picture stay the phone's. CarPlay only.
+ * The file <marker>_nosmooth turns it off. Every distance of such a phone from
+ * 400 m down to the first under 100 m goes to the log with the time since the
+ * one before, what it was taken as and where the bar was.
+ *
  * Java 1.4 source level.
  */
 package de.audi.app.terminalmode.smartphone.androidauto2.nav;
@@ -70,17 +116,38 @@ import java.net.Socket;
 
 public final class TurnAnimation implements Runnable {
     static final String MARKER = "/mnt/app/eso/bin/apps/cluster/turn_anim";
+    static final String BUILD = "balken3";  /* in the log's first line of this class */
     static final int PORT = 19800;
     static final int DEFAULT_METERS = 300;
     static final int HIDE_MARGIN = 20;
     static final int JUMP_METERS = 30;      /* a distance this much above the last one: another manoeuvre */
     static final int GAP_MIN_METERS = 60;   /* the pause only with at least this far to go */
     static final long GAP_MS = 1200L;       /* Audi's picture between two turns that follow at once */
+    static final int STEP_MIN = 50;         /* a distance this much below the one before: the phone counts in steps */
+    static final int STEP_BELOW = 1000;     /* looked at under this distance only (above it everyone counts in 100 m) */
+    static final int STEP_FINE = 100;       /* at this distance and below such a phone counts finely as well */
+    static final int ROUND_UP = 49;         /* a hundred that follows the one above came this far before it */
+    static final int ROUND_DOWN = 51;       /* ... and the next one comes this far below it */
+    static final int SPEED_MIN_METERS = 20; /* a speed only from two distances at least this far apart */
+    static final long SPEED_MIN_MS = 300L;  /* ... and this long apart */
+    static final int SPEED_MIN = 1000;      /* mm/s: slower than walking is no speed to run on with */
+    static final int SPEED_MAX = 70000;     /* mm/s, 252 km/h */
+    static final long BAR_TICK_MS = 100L;   /* how often the running bar is looked at */
+    static final int BAR_LOG_FROM = 400;    /* the log has such a phone's distances from here down */
+    static final int BAR_LOG_MAX = 400;     /* lines a run */
 
     /* protocol.h / mh2p/text.h of the renderer */
     static final int CMD_MANEUVER = 0x01;
     static final int CMD_PROGRESS = 0x06;
     static final int CMD_CLEAR = 0x07;
+    /** mh2p-cluster: payload[0] 1 = our turn pictures on the head-up display too, 0 = Audi's picture only there. */
+    static final int CMD_HUD_TURNS = 0x11;
+    /**
+     * mh2p-cluster: payload[0] = the navigation's last setKomoViewStyle (1|2 the cockpit's large view, 3|4 the
+     * small view of the Performance layout). On the Asian firmware the renderer's picture follows it at once:
+     * ALPINE's own box changes only 1 to 2 s later (fantao888's A6, issue23-6, 2026-12-16).
+     */
+    static final int CMD_BOX_VIEW = 0x12;
     static final int CMD_TEXT = 0x10;
     static final int FLAG_PROGRESS = 0x02;
     static final int FLAG_BAP_GEOMETRY = 0x04;
@@ -115,6 +182,8 @@ public final class TurnAnimation implements Runnable {
     private static int threshold = DEFAULT_METERS;
     /* the phone's guidance as last handed over */
     private static boolean guiding;
+    /* what HudTurnFeed said last, before the cockpit menu's row "Turn Animation" (ModSettings) */
+    private static boolean phoneGuides;
     private static int element = -1;
     private static int direction;
     private static byte[] sides;
@@ -122,7 +191,25 @@ public final class TurnAnimation implements Runnable {
     private static String distance = "";
     private static boolean carplay;
     private static boolean dirty;
+    /* what the renderer was told about the head-up display (CMD_HUD_TURNS); -1 = nothing yet */
+    private static int sentHud = -1;
+    /* the navigation's last setKomoViewStyle (0 = none yet), and whether the renderer still has to be told */
+    private static int view;
+    private static boolean viewDirty;
     private static boolean connectedNew;
+    /* the bar between two distances, see track() */
+    private static boolean barSteps;        /* the phone counts in steps */
+    private static int barMeters = -1;      /* this manoeuvre's distance as last given, -1 = none */
+    private static long barAt;              /* when it came */
+    private static int barSpeed;            /* mm/s from the last two distances, 0 = not known */
+    private static int barBase = -1;        /* what barMeters is taken as: the way to the turn when it came */
+    private static int barFloor;            /* where the next distance is expected: the bar waits there */
+    private static int barKnown = -1;       /* the last distance that was the way itself, for the speed; -1 = none */
+    private static long barKnownAt;
+    private static int barElement = -1;
+    private static int barDirection;
+    private static StringBuffer barNotes;   /* lines for the log, written by the writer thread */
+    private static int barLogged;
 
     private static OutputStream out;        /* the renderer's connection, guarded by STATE */
     private static Socket socket;
@@ -136,8 +223,12 @@ public final class TurnAnimation implements Runnable {
     private static String sentText = "";
     private static String lastLog = "";
     private static String sentLaneKey = "";
+    private static final Object LANE_DIAG = new Object();
+    private static String idleLaneKey = "";     /* lanediag1: the lane set last logged outside the animation */
     private static int laneToken;
     private static int laneEvent;
+    private static boolean barTick;         /* the bar is running on: look at it every BAR_TICK_MS */
+    private static boolean barOff;          /* <marker>_nosmooth is there */
 
     private final boolean acceptor;
 
@@ -170,9 +261,47 @@ public final class TurnAnimation implements Runnable {
             w.setDaemon(true);
             w.start();
             HudTurnFeed.log("turn animation: on, from " + threshold + " m, waiting for the renderer on 127.0.0.1:"
-                    + PORT);
+                    + PORT + " (" + BUILD + ")");
         } catch (Throwable t) {
             HudTurnFeed.log("turn animation: could not start: " + t);
+        }
+    }
+
+    /* The cockpit menu's row: off, the renderer is told that nobody guides, and Audi's own picture stays. */
+    private static boolean allowed() {
+        try {
+            return ModSettings.on(ModSettings.ANIMATION, true);
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    /** The row was switched (HudTurnFeed.settingChanged): takes effect at once, not at the phone's next word. */
+    static void settingChanged() {
+        synchronized (STATE) {
+            if (!started) {
+                return;
+            }
+            boolean g = phoneGuides && allowed();
+            /* also when only the Head-up Display row changed: send() tells the renderer (CMD_HUD_TURNS) */
+            guiding = g;
+            dirty = true;
+            STATE.notifyAll();
+        }
+    }
+
+    /**
+     * The navigation's setKomoViewStyle (HudTurnFeed.viewCall, on the navigation's thread inside KOMOCaller's
+     * monitor): store and wake only, the writer sends it before anything else.
+     */
+    static void viewStyle(int v) {
+        synchronized (STATE) {
+            if (v == view) {
+                return;
+            }
+            view = v;
+            viewDirty = true;
+            STATE.notifyAll();
         }
     }
 
@@ -183,7 +312,9 @@ public final class TurnAnimation implements Runnable {
             if (!started) {
                 return;
             }
-            guiding = guides;
+            track(guides, mainElement, dir, toTurn, fromCarPlay, System.currentTimeMillis());
+            phoneGuides = guides;
+            guiding = guides && allowed();
             element = mainElement;
             direction = dir;
             sides = sideStreets;
@@ -222,6 +353,7 @@ public final class TurnAnimation implements Runnable {
                     out = o;
                     connectedNew = true;
                     dirty = true;
+                    viewDirty = view > 0;
                     STATE.notifyAll();
                 }
                 HudTurnFeed.log("turn animation: renderer connected");
@@ -271,12 +403,79 @@ public final class TurnAnimation implements Runnable {
             byte[] sd;
             String text;
             OutputStream o;
+            String notes = null;
+            boolean tick = false;
+            OutputStream vo = null;
+            int v = 0;
             synchronized (STATE) {
-                while (!dirty) {
+                while (!dirty && !tick && !viewDirty) {
                     try {
-                        STATE.wait();
+                        if (barTick) {
+                            STATE.wait(BAR_TICK_MS);
+                            tick = !dirty && !viewDirty;
+                        } else {
+                            STATE.wait();
+                        }
                     } catch (InterruptedException e) {
                     }
+                }
+                if (barNotes != null) {
+                    notes = barNotes.toString();
+                    barNotes = null;
+                }
+                if (viewDirty) {
+                    viewDirty = false;
+                    vo = out;
+                    v = view;
+                }
+                if (tick) {
+                    o = out;
+                } else {
+                    o = null;
+                }
+            }
+            if (vo != null) {
+                /* the cockpit's view first: the renderer's style follows it at once (CMD_BOX_VIEW) */
+                try {
+                    byte[] p = simple(CMD_BOX_VIEW);
+                    p[2] = (byte) v;
+                    vo.write(p);
+                    vo.flush();
+                } catch (Throwable t) {
+                    barTick = false;
+                    HudTurnFeed.log("turn animation: renderer gone (" + t + ")");
+                    synchronized (STATE) {
+                        if (out == vo) {
+                            closeLocked();
+                        }
+                    }
+                }
+            }
+            if (notes != null) {
+                logNotes(notes);
+            }
+            if (tick) {
+                /* nothing new from the phone: only the bar, where it has run on to */
+                if (o == null) {
+                    barTick = false;
+                    continue;
+                }
+                try {
+                    runBar(o);
+                } catch (Throwable t) {
+                    barTick = false;
+                    HudTurnFeed.log("turn animation: renderer gone (" + t + ")");
+                    synchronized (STATE) {
+                        if (out == o) {
+                            closeLocked();
+                        }
+                    }
+                }
+                continue;
+            }
+            synchronized (STATE) {
+                if (!dirty) {
+                    continue;
                 }
                 dirty = false;
                 guides = guiding;
@@ -292,6 +491,7 @@ public final class TurnAnimation implements Runnable {
                 o = out;
             }
             if (o == null) {
+                barTick = false;
                 continue;
             }
             long left = gapUntil - System.currentTimeMillis();
@@ -314,13 +514,16 @@ public final class TurnAnimation implements Runnable {
                  */
                 boolean newer;
                 synchronized (STATE) {
-                    if (!dirty) {
+                    if (!dirty && !viewDirty) {
                         try {
                             STATE.wait(1500L);
                         } catch (InterruptedException e) {
                         }
                     }
-                    newer = dirty;
+                    newer = dirty || viewDirty;
+                    if (viewDirty) {
+                        dirty = true;   /* the view goes out first, then this turn is looked at again */
+                    }
                 }
                 if (newer) {
                     continue;
@@ -329,6 +532,7 @@ public final class TurnAnimation implements Runnable {
             try {
                 send(o, fresh, guides, el, dir, sd, m, text, limit, cp);
             } catch (Throwable t) {
+                barTick = false;
                 HudTurnFeed.log("turn animation: renderer gone (" + t + ")");
                 synchronized (STATE) {
                     if (out == o) {
@@ -341,6 +545,23 @@ public final class TurnAnimation implements Runnable {
 
     private static void send(OutputStream o, boolean fresh, boolean guides, int el, int dir, byte[] sd, int m,
             String text, int limit, boolean cp) throws Exception {
+        int hud = hudOn() ? 1 : 0;
+        if (fresh || hud != sentHud) {
+            /*
+             * The cockpit menu's Head-up Display row: off, HudTurnFeed gives the display back to Audi's
+             * navigation, and the renderer has to stop drawing our turn there as well (tester-02, S6, dev9,
+             * 2026-12-13: the arrow stayed on the display after the row was switched off).
+             */
+            byte[] p = simple(CMD_HUD_TURNS);
+            p[2] = (byte) hud;
+            o.write(p);
+            o.flush();
+            if (!fresh || hud == 0) {
+                say("turn animation: head-up display " + (hud == 1 ? "with our turn pictures" : "with Audi's picture only")
+                        + " (cockpit menu)");
+            }
+            sentHud = hud;
+        }
         if (fresh) {
             sentShown = false;
             sentKey = "";
@@ -367,6 +588,8 @@ public final class TurnAnimation implements Runnable {
             sentMeters = -1;
             sentText = "";
             sentLaneKey = "";
+            barTick = false;
+            laneWatch("turn update");
             return;
         }
         boolean another = sentShown && sentMeters >= 0 && m > sentMeters + JUMP_METERS;
@@ -382,13 +605,16 @@ public final class TurnAnimation implements Runnable {
             sentText = "";
             sentLaneKey = "";
             gapUntil = System.currentTimeMillis() + GAP_MS;
+            barTick = false;
             synchronized (STATE) {
                 dirty = true;
                 STATE.notifyAll();
             }
             return;
         }
-        int lv = level(m, limit);
+        barOff = new File(MARKER + "_nosmooth").exists();
+        long now = System.currentTimeMillis();
+        int lv = level(barOff ? m : barDistance(m, now), limit);
         String body = cp ? readFile(CP_STATE, 16384) : null;
         int[] raw = body != null ? readRaw(body) : null;
         String key = el + "/" + dir + "/" + hex(sd) + "/" + (raw != null ? csv(raw) : "");
@@ -425,6 +651,201 @@ public final class TurnAnimation implements Runnable {
         }
         o.flush();
         sentShown = true;
+        barTick = !barOff && barRuns(m, now);
+    }
+
+    /* ---- the bar between two distances of a phone that counts in steps ---- */
+
+    /**
+     * STATE held (update()). Follows the distances of one manoeuvre as the phone gives them: whether it
+     * counts in steps, and how fast the car was between the last two.
+     */
+    static void track(boolean guides, int el, int dir, int toTurn, boolean cp, long now) {
+        synchronized (STATE) {
+            if (!guides || !cp) {
+                barSteps = false;
+            }
+            if (!guides || !cp || toTurn < 0 || el != barElement || dir != barDirection) {
+                /* no distance, or another manoeuvre: nothing of the one before counts */
+                barElement = el;
+                barDirection = dir;
+                first(guides && cp ? toTurn : -1, now);
+                return;
+            }
+            if (toTurn == barMeters) {
+                return;
+            }
+            if (barMeters < 0 || toTurn > barMeters) {
+                /* the first distance, another manoeuvre with the same arrow, or the distance went up a little */
+                first(toTurn, now);
+                return;
+            }
+            int before = barMeters;
+            int step = before - toTurn;
+            long ms = now - barAt;
+            int ran = barSteps && !barOff ? ranOn(barBase, barSpeed, ms, barFloor) : before;
+            boolean was = barSteps;
+            boolean hundred = hundred(toTurn);
+            if (before < STEP_BELOW) {
+                if (step >= STEP_MIN && hundred) {
+                    barSteps = true;
+                } else if (toTurn > STEP_FINE && !hundred) {
+                    /* a distance between two hundreds that is not a manoeuvre's first: it counts finely */
+                    barSteps = false;
+                }
+            }
+            /* the hundred after the one above it: the rounded distance changed just now */
+            boolean next = barSteps && hundred && hundred(before) && meant(before) == meant(toTurn) + 100;
+            int base = next ? meant(toTurn) + ROUND_UP : toTurn;
+            if (next) {
+                /* 100 m since the hundred above, or the way since the manoeuvre's exact first distance */
+                long way = barKnown >= 0 ? barKnown - base : 100L;
+                long time = barKnown >= 0 ? now - barKnownAt : ms;
+                long v = way >= SPEED_MIN_METERS && time >= SPEED_MIN_MS ? way * 1000000L / time : 0L;
+                barSpeed = v >= SPEED_MIN && v <= SPEED_MAX ? (int) v : 0;
+            } else if (!hundred) {
+                if (step >= SPEED_MIN_METERS && ms >= SPEED_MIN_MS) {
+                    long v = (long) step * 1000000L / ms;
+                    barSpeed = v >= SPEED_MIN && v <= SPEED_MAX ? (int) v : 0;
+                } else if (step >= SPEED_MIN_METERS) {
+                    barSpeed = 0;
+                }
+            }
+            /* a hundred that came late (after an exact distance) says nothing new about the speed */
+            if (next || !hundred) {
+                barKnown = base;
+                barKnownAt = now;
+            }
+            barMeters = toTurn;
+            barAt = now;
+            barBase = base;
+            barFloor = floor(toTurn);
+            if (barSteps != was) {
+                note(barSteps ? "turn animation: bar: the phone counts in steps (" + toTurn + " m after " + before
+                        + " m): the bar runs on between its distances"
+                        : "turn animation: bar: the phone counts finely again (" + toTurn + " m after " + before
+                                + " m): the bar follows its distances alone");
+            }
+            if (barSteps && before >= STEP_FINE && before <= BAR_LOG_FROM) {
+                note("turn animation: bar: " + toTurn + " m from the phone" + (base != toTurn ? ", taken as " + base + " m" : "")
+                        + ", " + tenths(ms) + " s after " + before + " m ("
+                        + (barSpeed > 0 ? barSpeed * 36 / 10000 + " km/h" : "no speed from that")
+                        + "), the bar was at " + ran + " m");
+            }
+        }
+    }
+
+    /* STATE held. A manoeuvre's first distance (or none): exact when it is no hundred, no speed yet. */
+    private static void first(int toTurn, long now) {
+        barMeters = toTurn;
+        barAt = now;
+        barSpeed = 0;
+        barBase = toTurn;
+        barFloor = toTurn >= 0 ? floor(toTurn) : 0;
+        if (toTurn >= 0 && !hundred(toTurn)) {
+            barKnown = toTurn;
+            barKnownAt = now;
+        } else {
+            barKnown = -1;
+        }
+    }
+
+    /** A hundred from 100 m on, or the 90 above one that 299 m cut to tens makes. */
+    static boolean hundred(int m) {
+        return m >= STEP_FINE && (m % 100 == 0 || m % 100 == 90);
+    }
+
+    /** The hundred such a distance stands for (290: 300). */
+    static int meant(int m) {
+        return (m + 10) / 100 * 100;
+    }
+
+    /**
+     * Where the distance after m is expected, for a phone that rounds to hundreds: ROUND_DOWN below the
+     * hundred m rounds to (300 and 320: 249, where "200 m" comes), but not below 100 m, where its
+     * 10 m steps begin.
+     */
+    static int floor(int m) {
+        int f = (hundred(m) ? meant(m) : (m + 50) / 100 * 100) - ROUND_DOWN;
+        return f < STEP_FINE ? STEP_FINE : f;
+    }
+
+    /* STATE held */
+    private static void note(String line) {
+        if (barLogged >= BAR_LOG_MAX) {
+            return;
+        }
+        ++barLogged;
+        if (barNotes == null) {
+            barNotes = new StringBuffer();
+        } else {
+            barNotes.append('\n');
+        }
+        barNotes.append(line);
+    }
+
+    private static void logNotes(String notes) {
+        java.util.StringTokenizer t = new java.util.StringTokenizer(notes, "\n");
+        while (t.hasMoreTokens()) {
+            HudTurnFeed.log(t.nextToken());
+        }
+    }
+
+    private static String tenths(long ms) {
+        long t = (ms + 50L) / 100L;
+        return t / 10L + "." + t % 10L;
+    }
+
+    /**
+     * Where a distance has run on to: m metres it was, ms milliseconds ago, at mms millimetres a
+     * second. Never below floor (where the next distance is expected), and at or below it and
+     * without a speed it is the distance itself.
+     */
+    static int ranOn(int m, int mms, long ms, int floor) {
+        if (m <= floor || mms <= 0 || ms <= 0L) {
+            return m;
+        }
+        long left = m - (long) mms * ms / 1000000L;
+        return left < floor ? floor : (int) left;
+    }
+
+    /** The distance the bar is drawn for: the phone's m, run on when the phone counts in steps. */
+    static int barDistance(int m, long now) {
+        synchronized (STATE) {
+            if (!barSteps || m != barMeters) {
+                return m;
+            }
+            return ranOn(barBase, barSpeed, now - barAt, barFloor);
+        }
+    }
+
+    /** Is the bar still on its way to where the next distance is expected? */
+    static boolean barRuns(int m, long now) {
+        synchronized (STATE) {
+            return barSteps && m == barMeters && barSpeed > 0 && barBase > barFloor
+                    && ranOn(barBase, barSpeed, now - barAt, barFloor) > barFloor;
+        }
+    }
+
+    /* Writer thread, between two words of the phone: the bar where it has run on to. It only goes down here. */
+    private static void runBar(OutputStream o) throws Exception {
+        int m, limit;
+        synchronized (STATE) {
+            m = guiding ? meters : -1;
+            limit = threshold;
+        }
+        if (!sentShown || barOff || m < 0 || m != sentMeters) {
+            barTick = false;
+            return;
+        }
+        long now = System.currentTimeMillis();
+        int lv = level(barDistance(m, now), limit);
+        if (lv < sentLevel) {
+            o.write(progress(lv));
+            o.flush();
+            sentLevel = lv;
+        }
+        barTick = barRuns(m, now);
     }
 
     private static void say(String line) {
@@ -545,6 +966,57 @@ public final class TurnAnimation implements Runnable {
             out[i] = l;
         }
         return out;
+    }
+
+    /**
+     * lanediag1, log only: the state file's lane set while CarPlay guides and the animation is not shown,
+     * each change once. From send() outside the animation and from HudTurnFeed's watcher. Never throws.
+     */
+    static void laneWatch(String why) {
+        try {
+            boolean cp, guides, shown;
+            int m;
+            synchronized (STATE) {
+                if (!started) {
+                    return;
+                }
+                cp = carplay;
+                guides = phoneGuides;
+                m = meters;
+                shown = sentShown;
+            }
+            if (!cp || !guides || shown) {
+                synchronized (LANE_DIAG) {
+                    idleLaneKey = "";       /* the next look outside the animation logs anew */
+                }
+                return;
+            }
+            String body = readFile(CP_STATE, 16384);
+            String line;
+            String key;
+            if (body == null) {
+                key = "no file";
+                line = "no " + CP_STATE;
+            } else {
+                int[][] lanes = readLanes(body);
+                int showing = intValue(body, "lane_guidance_showing", -1);
+                String act = value(body, "lane_active");
+                int count = intValue(body, "lane_count", -1);
+                key = showing + "/" + act + "/" + count + "/" + (lanes != null ? laneText(lanes) : "");
+                line = "showing " + showing + ", lane_active " + act + ", lane_count " + count
+                        + (lanes != null ? ": " + laneText(lanes) : ", no lane set") + "; phone's turn " + m
+                        + " m, state file dist_to_maneuver " + value(body, "dist_to_maneuver") + " units "
+                        + value(body, "dist_to_maneuver_units");
+            }
+            synchronized (LANE_DIAG) {
+                if (key.equals(idleLaneKey)) {
+                    return;
+                }
+                idleLaneKey = key;
+            }
+            HudTurnFeed.log("lane diag (no animation, " + why + "): " + line);
+        } catch (Throwable t) {
+        }
     }
 
     /** One lane transaction for the renderer: BEGIN, a LANE per lane, COMMIT (48 bytes each). */
@@ -823,6 +1295,15 @@ public final class TurnAnimation implements Runnable {
             p[8 + i] = (byte) (c >= 32 && c < 127 ? c : '?');
         }
         return p;
+    }
+
+    /* the cockpit menu's Head-up Display row: gone since komo34, so always on (ModSettings.on) */
+    private static boolean hudOn() {
+        try {
+            return ModSettings.on(ModSettings.HUD, true);
+        } catch (Throwable t) {
+            return true;
+        }
     }
 
     static byte[] simple(int cmd) {
