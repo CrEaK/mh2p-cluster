@@ -94,6 +94,7 @@ What people have reported so far. A tick means the map shows in the cockpit and 
 | A6 C8 2018, small display between analogue dials (no full virtual cockpit) | `MH2p_ER_AUG33_P2711` | not tested (Android phone only) | ✓ with the picture moved in `config_overrides.txt` (`gal_h264.panX=0.35`, `gal_h264.panY=0.32`); tested with a build from October, not with beta 5 | DANNYB |
 | A7 C8 2020, layout Performance | `MH2p_ER_AUG35_P2711` | not reported | ✓ by cable and with an AAWireless adapter, beta 6; in the small Performance view only the left part of the map shows ([#31](https://github.com/CrEaK/mh2p-cluster/issues/31)) | Gorgos3 |
 | A7 Sportback C8 2019 (UK), full Virtual Cockpit | `MH2p_ER_AUG35_P2711` | ✓ by cable, beta 6, with Google Maps and Apple Maps | not tested (iPhone only) | hma675ytp-afk ([#45](https://github.com/CrEaK/mh2p-cluster/issues/45)) |
+| RS6 C8 2020, head-up display | `MH2p_ER_AUG35_P2873` | not reported | ✓ by cable, beta 7, also in the RS view; the turns on the head-up display work | h3lp1ngh4nd ([#60](https://github.com/CrEaK/mh2p-cluster/issues/60)) |
 | S6 C8, head-up display | `MH2p_ER_AUG35_P2873` | ✓ wireless, with the turn box and the head-up display arrow; beta 6: turn animation on the head-up display, CarPlay calls, call list and favourites in the cockpit | not reported | tester-02 |
 | S8 D5 2020 | P2873 | not reported | ✓ by cable, beta 6 | tod-irl ([#28](https://github.com/CrEaK/mh2p-cluster/issues/28)) |
 | e-tron 55, 2020 (UK, right-hand drive) | `MH2p_ER_AUG35_P2711` | ✓ wireless | ✓ | ap-hyperbole |
