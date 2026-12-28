@@ -109,6 +109,7 @@ What people have reported so far. A tick means the map shows in the cockpit and 
 | Q3 with Virtual Cockpit Plus | P2711 | ✓ with a test package that sets the cockpit size ([#6](https://github.com/CrEaK/mh2p-cluster/issues/6)) | not reported | RayaneAm |
 | Q3 F3 2019, Virtual Cockpit Plus | `MH2p_ER_AU_P2873` (as reported) | ✓ with `cockpit_size=1920x722` | not reported | carlomaiorano1987-cmd, KimioN42 ([#6](https://github.com/CrEaK/mh2p-cluster/issues/6)) |
 | Q3 Sportback | not stated | ✓ beta 6 | not reported | rikypessia-jpg ([#6](https://github.com/CrEaK/mh2p-cluster/issues/6)) |
+| Q3 F3 2021, right-hand drive, 12.3" cockpit | `MH2p_ER_AU_P2711` | not reported | ✓ beta 7, with Waze | vvb-prog ([#61](https://github.com/CrEaK/mh2p-cluster/issues/61)) |
 | Q7 | P2711 | not reported | ✓ | Bhushan Ahire |
 | Q7 2020 (EU), no head-up display | `MH2p_ER_AUG35_P2711` | ✓ wireless, with the turn box, beta 6 | not tested | auster80 ([#41](https://github.com/CrEaK/mh2p-cluster/issues/41)) |
 | Q7 2020 (US), head-up display | `MH2p_US_AUG35_P2873` | ✓ beta 6, with Google Maps and Waze; the head-up display and the phone tab work | not reported | ItsMeShotgun ([#46](https://github.com/CrEaK/mh2p-cluster/issues/46)) |
