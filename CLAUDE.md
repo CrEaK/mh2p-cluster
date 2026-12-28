@@ -86,7 +86,7 @@ The gate scripts assert on the installer's log lines, so a wording change in `in
 
 ## Working conventions
 
-- Changes land on `main` through a PR (the owner's standing instruction: merge to main). Commit messages explain the on-car evidence that motivated the change; `docs/audi-notes.md` is updated in the same change (and the README's list of tested vehicles when a new car is confirmed).
+- Changes land on `main` through a PR (the owner's standing instruction: merge to main). Commit messages explain the on-car evidence that motivated the change; `docs/audi-notes.md` is updated in the same change (and `docs/tested-vehicles.md` when a new car is confirmed; the README's overview by model only when a model or a software version is new).
 - Never package a class as "pure stock" on the strength of a signature comparison; diff the bytecode (`javap -c -p`) against the unit's class.
 - On-car diagnostics use `awk` for pattern alternation (`grep` cannot), and `/tmp/cluster.log`, `/tmp/cluster_daemon.log`, `/tmp/gal_preload.log`, `/tmp/gal_cluster.log` (the last only with `GAL_CLUSTER_LOG=1`). `GAL_CLUSTER_SD_LOG=1` dumps the head unit's service discovery response to `/tmp/aa_sdresp_*.bin`.
 - Stock classes pulled from a unit's `lsd.jar` are untrusted input: keep them outside the repository (for example `../etron-stock/`) and inspect them with `javap`, never run them.
