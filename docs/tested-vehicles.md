@@ -16,6 +16,7 @@ If your car is missing, please open an [issue](https://github.com/CrEaK/mh2p-clu
 | A6 C8 | `MH2p_ER_AUG35_P2873` | not reported | ✓, the picture smears at times ([#4](https://github.com/CrEaK/mh2p-cluster/issues/4)) | Lucain872 |
 | A6 C8 55 TFSI e 2020 | `MH2p_ER_AUG35_P2873` | ✓ wireless, beta 6 | not reported | yh49fnkzmh-design ([#30](https://github.com/CrEaK/mh2p-cluster/issues/30)) |
 | A6 C8 2019, right-hand drive | `MH2p_ER_AUG35_P2873` | ✓ beta 7, with Google Maps and Apple Maps; the phone's turn in Audi's box, recent calls and favourites work | not reported | Cankocc ([#56](https://github.com/CrEaK/mh2p-cluster/issues/56)) |
+| A6 Allroad C8 2019 | `MH2p_ER_AUG35_P2873` | ✓ wireless and by cable, beta 6, with Google Maps and Waze; the map stutters slightly | not reported | pixosk ([#67](https://github.com/CrEaK/mh2p-cluster/issues/67)) |
 | A6 C8 2018, small display between analogue dials (no full virtual cockpit) | `MH2p_ER_AUG33_P2711` | not tested (Android phone only) | ✓ with the picture moved in `config_overrides.txt` (`gal_h264.panX=0.35`, `gal_h264.panY=0.32`); tested with a build from October, not with beta 5 | DANNYB |
 
 ## A7 (C8)
