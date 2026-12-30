@@ -2,6 +2,7 @@ package de.audi.app.terminalmode.smartphone.androidauto2.nav;
 
 import de.audi.app.terminalmode.IContext;
 import de.audi.app.terminalmode.events.DefaultEventListener;
+import de.audi.atip.mmicombi.IViewSizeListener;
 import de.audi.atip.mmicombi.IViewSizeManager;
 import de.eso.hmiservice.display.DisplayManagerMIB2High;
 import org.dsi.ifc.map.DSIMapViewerControl;
@@ -68,7 +69,7 @@ import java.lang.reflect.Method;
  */
 public class KombiMapGuard implements Runnable, ServiceTrackerCustomizer {
 
-    public static final String BUILD = "kombi-guard 2026-11-19a (AA + CarPlay, displayable 62, view size, cockpit skin, video check, zoom scale, traffic and satellite logo, Smartphone Map menu for CarPlay and AA, no screen mirror, dm watchdog, normal priority)";
+    public static final String BUILD = "kombi-guard 2026-12-23a (AA + CarPlay, displayable 62, view size at the start of the animation, cockpit skin, video check, zoom scale, traffic and satellite logo, Smartphone Map menu for CarPlay and AA, no screen mirror, dm watchdog, normal priority)";
 
     private static final String MAP_CLUSTER_CLASS = "de.audi.tghu.navi.app.cluster.IMapClusterService";
     private static final int CL_RENDERING = 2;
@@ -80,6 +81,8 @@ public class KombiMapGuard implements Runnable, ServiceTrackerCustomizer {
     private static final long REAPPLY_MS = 10000L;
     private static final long SHOW_DELAY_MS = 1200L;
     private static final long DM_BLOCK_MS = 5000L;
+    private static final long VIEW_ANIM_MAX_MS = 3000L;
+    private static final int VIEW_UNCHANGED = -99;
     private static volatile long dmCallStart;
     private static boolean javacoreWritten;
 
@@ -113,7 +116,8 @@ public class KombiMapGuard implements Runnable, ServiceTrackerCustomizer {
     private IViewSizeManager viewSizeManager;
     private long viewSizeLookup = 0L;
     private int viewSizeTries = 0;
-    private int lastViewSize = -99;
+    private int lastViewSize = VIEW_UNCHANGED;
+    private final Object viewLock = new Object();
     private String lastSkin = null;
 
     private KombiMapGuard(IContext context, AndroidAutoClusterIntegration integration, Object cpIntegration) {
@@ -540,8 +544,9 @@ public class KombiMapGuard implements Runnable, ServiceTrackerCustomizer {
      * IViewSizeManager.getCurrentViewSize() == 1 is the small stage (big
      * gauges, map in the centre window), anything else the big stage (large
      * map). Neither the terminal mode's updateKombiStage nor a navigation BAP
-     * indication arrives when the driver presses View on the A6, so the
-     * service is polled once a second and changes go to /tmp/altscreen_view.
+     * indication arrives when the driver presses View on the A6. The service
+     * itself tells its listeners (watchViewSize); it is still polled once a
+     * second in case that fails. Changes go to /tmp/altscreen_view.
      */
     private void pollViewSize(long now) {
         if (viewSizeManager == null) {
@@ -556,6 +561,7 @@ public class KombiMapGuard implements Runnable, ServiceTrackerCustomizer {
                 if (svc instanceof IViewSizeManager) {
                     viewSizeManager = (IViewSizeManager) svc;
                     log("IViewSizeManager found (" + svc.getClass().getName() + ")");
+                    watchViewSize();
                 } else if (viewSizeTries == 6) {
                     log("IViewSizeManager not registered after 30 s (" + svc + "), services with ViewSize:");
                     ServiceReference[] refs = bundleContext.getServiceReferences(null, null);
@@ -580,18 +586,107 @@ public class KombiMapGuard implements Runnable, ServiceTrackerCustomizer {
                 return;
             }
         }
-        int size;
-        try {
-            size = viewSizeManager.getCurrentViewSize();
-        } catch (Throwable t) {
-            return;
-        }
-        if (size != lastViewSize) {
-            lastViewSize = size;
-            log("cockpit view size " + size + (size == 1 ? " (small stage, big gauges)" : " (big stage, large map)"));
-            writeView(size != 1);
+        int changed = syncViewSize();
+        if (changed != VIEW_UNCHANGED) {
+            log(viewSizeText(changed) + ", poll");
         }
         pollSkin();
+    }
+
+    /**
+     * Audi's ViewSizeManager.setViewSize() sets the new size, starts the
+     * cockpit's animation and calls its listeners in the same call (stock
+     * lsd.jxe, the same code on P2711 and P2873). Written from here the
+     * iPhone gets the new view area while the cockpit still animates; the
+     * poll alone found it up to a second later, after the animation, and the
+     * CarPlay map moved on its own (issue 38, and on the A6 C8). There is no
+     * way to take the listener back (removeViewSizeListener is empty in the
+     * stock class), so it is added once, when the service is found.
+     */
+    private void watchViewSize() {
+        try {
+            viewSizeManager.addViewSizeListener(new IViewSizeListener() {
+                public void viewSizeChanged(int viewSize) {
+                    /* on the HMI's own thread, whose caller does not catch and
+                     * which draws the animation: only the file in /tmp here,
+                     * the log from a thread of its own */
+                    try {
+                        int changed = syncViewSize();
+                        if (changed != VIEW_UNCHANGED) {
+                            logViewChange(changed);
+                        }
+                    } catch (Throwable t) {
+                        // the poll takes it
+                    }
+                }
+            });
+            log("listening for view size changes");
+        } catch (Throwable t) {
+            log("view size listener not registered, polling only: " + t);
+        }
+    }
+
+    /**
+     * Writes the view if it changed; returns the new size or VIEW_UNCHANGED.
+     * The size is read under the lock: a poll that read the old one just
+     * before the event cannot write it over the new one.
+     */
+    private int syncViewSize() {
+        synchronized (viewLock) {
+            int size;
+            try {
+                size = viewSizeManager.getCurrentViewSize();
+            } catch (Throwable t) {
+                return VIEW_UNCHANGED;
+            }
+            if (size == lastViewSize) {
+                return VIEW_UNCHANGED;
+            }
+            lastViewSize = size;
+            writeView(size != 1);
+            return size;
+        }
+    }
+
+    private static String viewSizeText(int size) {
+        return "cockpit view size " + size + (size == 1 ? " (small stage, big gauges)" : " (big stage, large map)");
+    }
+
+    /**
+     * Logs the change and how long the cockpit's own animation takes, the
+     * figure map_view_anim_ms should come close to. At most VIEW_ANIM_MAX_MS;
+     * isAnimating() by reflection, like the skin.
+     */
+    private void logViewChange(final int size) {
+        final Object manager = viewSizeManager;
+        final long start = System.currentTimeMillis();
+        Thread t = new Thread("kombi-guard-view-anim") {
+            public void run() {
+                String anim;
+                try {
+                    Method m = manager.getClass().getMethod("isAnimating", (Class[]) null);
+                    boolean seen = false;
+                    boolean on;
+                    long took;
+                    while (true) {
+                        on = Boolean.TRUE.equals(m.invoke(manager, (Object[]) null));
+                        took = System.currentTimeMillis() - start;
+                        if (!on || took >= VIEW_ANIM_MAX_MS) {
+                            break;
+                        }
+                        seen = true;
+                        Thread.sleep(10L);
+                    }
+                    anim = on ? "still running after " + took + " ms" : seen ? took + " ms" : "none";
+                } catch (Throwable e) {
+                    anim = "not readable: " + e;
+                }
+                log(viewSizeText(size) + ", event; cockpit animation " + anim);
+            }
+        };
+        t.setDaemon(true);
+        t.setPriority(Thread.NORM_PRIORITY);
+        t.start();
     }
 
     /**

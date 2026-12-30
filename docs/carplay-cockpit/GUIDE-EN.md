@@ -9,13 +9,14 @@ A6, an S6, a Q8, a Q3 and an e-tron. **Use at your own risk.**
 - **Check the MMI software version:** in the MMI under *Settings → System information →
   Version* (or similar). It must say `MH2p_…_P2711` or `MH2p_…_P2873`. On other versions,
   please get in touch first. CarPlay keeps working there, but nothing shows up in the cockpit.
-- **CarPlay** already works, wireless or by cable. The cockpit map works with both.
+- **CarPlay** already works, wireless or by cable. The mod works with both.
 - **SD card** (or USB stick, if your car accepts ModKit updates from a stick), formatted as
   FAT32.
 - **Included:** LawPaul's *NavCompassIgnore* mod (folder `Mods/NavCompassIgnore`,
   https://github.com/LawPaul/MH2p_NavCompassIgnore). Without it the cockpit switches to the
   compass as soon as a route starts in CarPlay, and then no map is shown. If you already have
-  it, it is simply installed again.
+  it, it is replaced by the version on the card, which no longer hides the end of Siri from
+  the MMI.
 
 ## Install
 
@@ -50,10 +51,10 @@ installed and only replaces what changed. Your own `settings.txt` stays as it is
   the CarPlay map appears.
 - The steering-wheel roller zooms the map (Google Maps and Apple Maps; Waze ignores it). Both
   cockpit layouts (large map / large gauges) work.
-- The zoom is remembered: after a reconnect or an MMI restart the map zooms back to where you
-  left it, a few seconds after it appears. The large map and the map between the big gauges
-  each keep their own zoom; after you change the view, the map zooms to that view's level
-  within a few seconds.
+- After connecting, the map starts at the iPhone's own zoom, and both views share the zoom you
+  set (new in beta 8). Up to beta 7 the mod remembered the zoom and set it again, which was
+  often off. `zoom_restore=1` in `settings.txt` brings that back, with a zoom of its own for
+  each view.
 - The cockpit layouts *Classic*, *Dynamic* and *Performance* (S and RS models) are followed
   automatically; about a second after you change the layout the map fits it.
 - The cockpit map switches between day and night together with CarPlay on the MMI.
@@ -82,8 +83,8 @@ installed and only replaces what changed. Your own `settings.txt` stays as it is
 The cockpit menu *Navigation* has a row **Smartphone Cockpit**, the second one, below "Map". It
 is always there, also without a phone, and opens a list with everything the mod can switch
 while driving. In beta 6 these were two checkbox rows in the navigation menu itself
-(*Smartphone Map* and *Turn Box on Map*). The rows are in German where the MMI is German and in
-English otherwise. A part that is not installed has no row.
+(*Smartphone Map* and *Turn Box on Map*). The rows are in German where the MMI is German, in
+Chinese where it is Chinese (new in beta 8) and in English otherwise. A part that is not installed has no row.
 
 | Row | What it does |
 |---|---|
@@ -91,6 +92,7 @@ English otherwise. A part that is not installed has no row.
 | **Route Info on Map** | Who shows the next turn, one of the four choices below. |
 | **Destination Flag** | Audi's picture with the flag near the destination; takes effect at the next arrival. |
 | **Turn Animation** | The junction with the arrow shortly before a turn. |
+| **Turn Animation From** (new in beta 8) | The least distance at which it starts: 300, 500, 800 or 1000 m. At speed it starts earlier. |
 | **Auto Park Camera** | The camera opens by itself when the parking sensors come on while driving slowly (CarPlay). Off unless you switch it on. |
 
 The four choices of **Route Info on Map**:
@@ -146,8 +148,6 @@ in Apple CarPlay mode", the cockpit's phone tab works with CarPlay much as with 
 
 What it cannot do:
 
-- By cable the cockpit shows no recent calls and no favourites (calls, signal and the phone
-  symbol work). Mute by cable has not been tried yet.
 - No contact pictures. No holding or swapping calls (CarPlay offers neither in the cockpit). A
   second incoming call during a call is not shown in the cockpit.
 - iOS hands a car at most 12 recent calls and leaves out calls of other apps (WhatsApp, for
@@ -199,8 +199,11 @@ To change that:
   display show Audi's guidance (the head-up display new in beta 7, tried in a car on P2873).
 - The flag shows once the destination is the next thing on the route. When the last turn is
   close to the destination, it is there for a few seconds only.
-- With CarPlay the box, the head-up display arrow and the turn animation need wireless
-  CarPlay. By cable the cockpit map and the calls work, but CarPlay hands the mod no turns.
+- **CarPlay by cable** (new in beta 8): the box, the turn animation, the call list, the
+  favourites and mute now work by cable too, so far driven in an A6 C8 on P2711. If CarPlay does
+  not start by cable, plug the cable in again. If that happens often, put `carplay_wired=0` into
+  `settings.txt` and please report it: by cable then only the cockpit map and the calls work, as
+  before.
 - While the next turn is 20 km or more away, the distance shows in whole kilometres (new in
   beta 6; up to beta 5 the arrow stood there without a number).
 - On other software versions all of this is off. `hud_navigation=1` shows the street name
@@ -213,10 +216,19 @@ To change that:
 | `carplay_phone=0` | Off: while CarPlay runs, the phone tab shows Audi's note again, and Audi's phone runs as built. |
 | `carplay_phone_log=1` | Writes `carplay-phone.log` for a problem report (counts and lengths only, no names or numbers). |
 
+### Two fingers on the MMI screen (new in beta 8)
+
+| Line in `settings.txt` | What it does |
+|---|---|
+| `carplay_multitouch=0` | Off: CarPlay gets one finger, as Audi built it. Without the line, zoom, rotate and tilt with two fingers work in the map apps on P2711 and P2873 (from iOS 26). |
+
+If CarPlay does not react to touches as before, set `carplay_multitouch=0`, insert the card again
+and please report it. Tested in an A6 C8 on P2711 and an S6 C8 on P2873.
+
 ### Turn animation (new in beta 6)
 
 On without any setting where the box or the head-up display's arrow is (software `P2711` and
-`P2873`). From 300 m before a turn Audi's box shows the junction with the arrow, "in 150 m" and
+`P2873`). From at least 300 m before a turn Audi's box shows the junction with the arrow, "in 150 m" and
 a bar that empties towards the turn, much like Audi's own guidance; in between, the box is
 Audi's as usual. On cars with a head-up display the junction shows there as well. It needs
 Audi's own navigation on the unit; without it the animation stays off.
@@ -224,7 +236,11 @@ Audi's own navigation on the unit; without it the animation stays off.
 | Line in `settings.txt` | What it does |
 |---|---|
 | `turn_animation=0` | No animation, Audi's box and the arrow as before. |
-| `turn_animation=500` | From 500 m before the turn (any number from 20 to 5000; 300 by default). |
+| `turn_animation=500` | From at least 500 m before the turn (any number from 20 to 5000; 300 by default). |
+
+New in beta 8: at speed the animation starts earlier, about 22 s before the turn (610 m at
+100 km/h, 1500 m at most), and before exits and forks from 96 km/h on at 2.1 km. *Turn Animation
+From* in the cockpit menu changes the least distance while driving.
 
 Tested in an A6 C8 and a Q8 on P2711 (box) and in an S6 C8 on P2873 (head-up display).
 
@@ -246,7 +262,7 @@ tones are not touched.
 **Rear view in reverse gear** (new in beta 7): with the automatic camera on (`park_auto_camera=1`
 or *Auto Park Camera* in the cockpit menu), engaging reverse gear while the camera shows the
 front view presses Audi's own rear view button once. Switching back to the front view in reverse
-gear stays. Warning tones and the sensor popup are as before.
+gear stays. When you take reverse gear out, the front view comes back by itself (new in beta 8). Warning tones and the sensor popup are as before.
 
 Tested in an A6 C8 on P2711. The rear view together with *Auto Park Camera* has only been
 checked on the computer so far.
@@ -258,6 +274,8 @@ checked on the computer so far.
   alone, until you choose the turn hints in the cockpit menu: from then on the menu decides.
 - **Fit the picture:** if the cockpit of your model hides part of the iPhone's cards, set
   `map_area_large` and `map_area_small` (left, top, width, height) as described in the file.
+- **Pictures a second** (new in beta 8): the iPhone is asked for up to 60 instead of 30. If a map
+  stutters or the MMI gets slow, `map_max_fps=30` brings the old value back.
 - **Picture ends too early:** `cockpit_size=1920x722`. On an Audi Q3 the installer sets this by
   itself, no line needed.
 
@@ -295,7 +313,8 @@ though CarPlay is running: please let me know how long it took.
   put an `uninstall.txt` in `Mods/NavCompassIgnore` as well (skip that if you had it before).
 
 Free, not for sale (CC BY-NC-SA 4.0 / GPL-3.0). NavCompassIgnore and the MH2p SD ModKit are by
-LawPaul (https://github.com/LawPaul), CC BY-NC-SA 4.0, included unchanged.
+LawPaul (https://github.com/LawPaul), CC BY-NC-SA 4.0. The ModKit is included unchanged,
+NavCompassIgnore with two changed classes (Siri).
 
 - Download (latest version): https://github.com/CrEaK/mh2p-cluster/releases
 - Bugs and questions: https://github.com/CrEaK/mh2p-cluster/issues

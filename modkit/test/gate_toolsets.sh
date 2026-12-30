@@ -131,7 +131,7 @@ res("I gal_h264.codecRes 1080", g["codecRes"]==1080)
 res("I gal_h264.zoomY 1.5", g["zoomY"]==1.5)
 res("I mirror.panX 0.25, other mirror keys intact", m["panX"]==0.25 and m["mode"]=="fill" and m["zoomX"]==1.0)
 res("I forceRHD still works", c["config"]["forceRHD"] is True)
-res("I carConfig untouched", all(v["gal_h264"]["mode"]=="letter" for v in c["carConfig"].values()))
+res("I Porsche entries of carConfig renamed on Audi, contents kept", sorted(c["carConfig"])==["porsche_4_1","porsche_5_3","porsche_6_2","porsche_6_8"] and all(v["gal_h264"]["mode"]=="letter" for v in c["carConfig"].values()))
 PY
 echo "$out" | grep -q "config override:   WARN 'config.bad'" && res "I unknown block.key ignored" PASS || res "I unknown block.key ignored" FAIL
 echo "$out" | grep -q "WARN 'gal_h264.nested' value" && res "I non-scalar value rejected" PASS || res "I non-scalar value rejected" FAIL
@@ -454,6 +454,18 @@ echo "$out" | grep -q 'nav box:           ON (trial' && echo "$out" | grep -q 'n
 out=$(run); echo "$out" | grep -q "skip identical:    $SC" && echo "$out" | grep -q "skip identical:    $HF2" && res "S a second run changes nothing" PASS || { res "S second run" FAIL; echo "$out" | grep -E 'altscreen conf|skip identical'; }
 printf 'large=1,2,3,4\nphys=300,100\n' > "$SD/altscreen_conf.txt"; out=$(run)
 [[ "$(cat $SC 2>/dev/null)" == $'large=500,155,940,390\nphys=300,100\nturncard=0\neta=0\nzoom_max=12' ]] && res "S altscreen_conf.txt and settings.txt together: one line per key, settings.txt wins" PASS || { res "S conf merge" FAIL; cat $SC; }
+printf 'map_max_fps=30\r\nmap_max_fps=fast\r\n' >> "$SF"; out=$(run)
+[[ "$(cat $SC 2>/dev/null)" == $'large=500,155,940,390\nphys=300,100\nturncard=0\neta=0\nzoom_max=12\nmax_fps=30' ]] && echo "$out" | grep -q 'WARN line ignored (no known key=value): map_max_fps=fast' && res "S map_max_fps becomes max_fps in altscreen.conf, a word as value is named and ignored" PASS || { res "S map_max_fps" FAIL; cat $SC; echo "$out" | grep 'settings:'; }
+# issue #38: the view change's animation time and adjacent view reach altscreen.conf (the defaults are the hook's)
+printf 'carplay_map=1\nmap_view_anim_ms=250\nmap_view_adjacent=1\n' > "$SF"; rm -f "$SD/altscreen_conf.txt"; out=$(run)
+[[ "$(cat $SC 2>/dev/null)" == $'view_anim_ms=250\nview_adjacent=1' ]] && echo "$out" | grep -q 'settings:          settings.txt: carplay_map=1 map_view_anim_ms=250 map_view_adjacent=1$' && ! echo "$out" | grep -q 'WARN line ignored' && res "S map_view_anim_ms and map_view_adjacent become view_anim_ms and view_adjacent" PASS || { res "S view change keys" FAIL; cat $SC; echo "$out" | grep -E 'settings:|altscreen conf'; }
+printf 'view_anim_ms=500\nview_adjacent=0\nkeyframe_ms=4000\n' > "$SD/altscreen_conf.txt"; out=$(run)
+[[ "$(cat $SC 2>/dev/null)" == $'view_anim_ms=250\nview_adjacent=1\nkeyframe_ms=4000' ]] && ! echo "$out" | grep -q 'WARN altscreen_conf.txt has lines' && res "S view_anim_ms and view_adjacent in altscreen_conf.txt are known keys, settings.txt wins" PASS || { res "S view change keys in altscreen_conf.txt" FAIL; cat $SC; echo "$out" | grep 'altscreen conf'; }
+printf 'carplay_map=1\nmap_view_anim_ms=slow\nmap_view_adjacent=yes\nzoom_max=12\n' > "$SF"; rm -f "$SD/altscreen_conf.txt"; out=$(run)
+[[ "$(cat $SC 2>/dev/null)" == 'zoom_max=12' ]] && [[ $(echo "$out" | grep -c 'settings:          WARN line ignored') -eq 2 ]] && echo "$out" | grep -q 'WARN line ignored (no known key=value): map_view_anim_ms=slow' && res "S a view change key without a number is named and ignored" PASS || { res "S bad view change values" FAIL; cat $SC 2>/dev/null; echo "$out" | grep -E 'settings:|altscreen conf'; }
+# the zoom is not remembered unless the card asks for it (the hook's default since beta 8)
+printf 'carplay_map=1\nzoom_restore=1\n' > "$SF"; out=$(run)
+[[ "$(cat $SC 2>/dev/null)" == 'zoom_restore=1' ]] && echo "$out" | grep -q 'settings:          settings.txt: carplay_map=1 zoom_restore=1$' && res "S zoom_restore=1 reaches altscreen.conf" PASS || { res "S zoom_restore" FAIL; cat $SC 2>/dev/null; echo "$out" | grep -E 'settings:|altscreen conf'; }
 rm -f "$SD/altscreen_conf.txt"; printf 'turn_box=1\nturn_box_on_map=1\ndestination_flag=0\nhud_navigation=0\ncarplay_map=1\ncarplay_turns=0\n' > "$SF"; out=$(run)
 [[ ! -f $SC ]] && echo "$out" | grep -q 'altscreen conf:    settings.txt has no setting, removed' && res "S settings.txt without a map key: altscreen.conf removed, defaults again" PASS || { res "S conf removed" FAIL; echo "$out" | grep 'altscreen conf'; }
 [[ ! -f $AC/carplay_turns && ! -f $AC/komo_tab && ! -f $AC/komo_dest && ! -f $HF2 && -f $AC/komo_show ]] && res "S lines set to 0: flag, tab switch, head-up display go, carplay_turns=0 overrules, the box stays" PASS || { res "S lines taken out" FAIL; ls $AC; }
@@ -562,6 +574,19 @@ navsetup MH2p_ER_AUG35_P2718 4 47516812; standin; rm -f "$SF"; out=$(run)
 [[ ! -f $FJ ]] && ! echo "$out" | grep -q 'carplay phone:     ON' && res "S another Audi software: no phone jar by default" PASS || { res "S phone on P2718 default" FAIL; echo "$out" | grep 'carplay phone'; }
 printf 'carplay_phone=1\n' > "$SF"; out=$(run)
 echo "$out" | grep -q 'carplay phone:     ignored (carplay_phone works on Audi software P2711 and P2873 only, this is oem=AU sw=2718)' && [[ ! -f $FJ ]] && res "S carplay_phone=1 on another Audi software: ignored, no jar" PASS || { res "S phone on P2718" FAIL; echo "$out" | grep 'carplay phone'; }
+# carplay_multitouch: on by default on P2711/P2873 only, elsewhere on Audi when asked for
+MTD=$AC/multitouch.so
+printf 'carplay_map=1\n' > "$SF"; out=$(run)
+[[ -f $AC/altscreen.so && ! -f $MTD ]] && echo "$out" | grep -q 'multitouch:        OFF (on by default on Audi software P2711 and P2873; carplay_multitouch=1 in settings.txt asks for it)' && res "S another Audi software: no multitouch hook by default" PASS || { res "S multitouch on P2718 default" FAIL; echo "$out" | grep -E 'multitouch|altscreen'; }
+printf 'carplay_map=1\ncarplay_multitouch=1\n' > "$SF"; out=$(run)
+[[ -x $MTD ]] && cmp -s $MTD "$MOD_PATH/multitouch/multitouch.so" && echo "$out" | grep -q 'multitouch:        ON (two fingers' && res "S carplay_multitouch=1 on another Audi software: installed with the map" PASS || { res "S multitouch on P2718 asked for" FAIL; echo "$out" | grep -E 'multitouch|altscreen'; }
+printf 'carplay_multitouch=1\n' > "$SF"; out=$(run)
+[[ ! -f $MTD ]] && echo "$out" | grep -q 'multitouch:        OFF (it needs the CarPlay map' && ls "$MOD_PATH"/Backup/multitouch.so.backup.* >/dev/null 2>&1 && res "S carplay_multitouch=1 without the CarPlay map: left out, the installed hook removed with a backup" PASS || { res "S multitouch without the map" FAIL; echo "$out" | grep -E 'multitouch|altscreen'; }
+# carplay_wired: Audi software P2711 and P2873 only, also when asked for
+printf 'carplay_map=1\ncarplay_wired=1\n' > "$SF"; out=$(run)
+[[ -f $AC/altscreen.so && ! -f $AC/carplay_wired.so && ! -f $AC/carplay_wired_active ]] && echo "$out" | grep -q 'carplay wired:     OFF (carplay_wired works on Audi software P2711 and P2873 only, this is oem=AU sw=2718)' && res "S carplay_wired=1 on another Audi software: left out" PASS || { res "S wired on P2718" FAIL; echo "$out" | grep -E 'wired|altscreen'; }
+printf 'carplay_map=1\n' > "$SF"; out=$(run)
+echo "$out" | grep -q 'carplay wired:' && res "S another Audi software: no word about carplay_wired without the line" FAIL || res "S another Audi software: no word about carplay_wired without the line" PASS
 rm -f "$SF"
 rm -rf /mnt/app /fs /ifs "$SCR/jarsrc" "$SCR/wd.orig" /tmp/gal_preload.log /tmp/settings_pwn
 echo "=== T: gal and dio_manager (issue 15): the wrapper is renamed in, an existing .real is checked, failures are named at the end"

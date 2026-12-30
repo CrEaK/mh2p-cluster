@@ -37,6 +37,16 @@ if [[ -x "/eso/bin/apps/cluster/cluster" ]]; then
                 print $p > "$DAEMON_PID" 2>/dev/null
                 print "persist: started daemon pid $p (pid file written: $?) args '$V $S'" >> "$DAEMON_LOG" 2>/dev/null
         fi
+        # Priority 15 instead of 10, like the display server's threads. While the
+        # unit starts, close to 3000 threads share priority 10 and the decoder
+        # got through 14 pictures a second with 26 coming in: the cockpit map ran
+        # up to 11 s late for the first minute and a half (A6, 2026-12-25). It
+        # hardly uses the processor. Its children inherit the priority. slay
+        # returns the number of processes it changed.
+        if [[ -n "$p" && -x /bin/slay ]]; then
+                /bin/slay -f -Q -P 15r "$p" >/dev/null 2>&1
+                print "persist: daemon pid $p to priority 15 (processes changed: $?)" >> "$DAEMON_LOG" 2>/dev/null
+        fi
 fi
 
 # CarPlay cluster video (enable_carplay_altscreen.txt): the iPhone streams it

@@ -484,6 +484,12 @@ IDSIControllerStateListener {
             } catch (Throwable t) {
                 cp.logCluster("EvDataFeed start failed: " + t);
             }
+            // The car's own speed for the turn animation's distance; does nothing without the animation.
+            try {
+                de.audi.app.terminalmode.smartphone.androidauto2.nav.CarSpeed.start(iContext);
+            } catch (Throwable t) {
+                cp.logCluster("CarSpeed start failed: " + t);
+            }
             logChannel.log(1000000, "[%1.<init>] CarPlayClusterIntegration registered", (Object)LOGCLASS);
         } catch (Throwable t) {
             logChannel.log(100000, "[%1.<init>] CarPlayClusterIntegration init/register failed: %2", (Object)LOGCLASS, (Object)t.toString());

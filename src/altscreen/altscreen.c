@@ -144,7 +144,7 @@ static int g_build_ok = -1;
 static pthread_once_t g_build_once = PTHREAD_ONCE_INIT;
 
 /* For the session log, which reaches the SD card (testers have no shell): */
-#define HOOK_BUILD    "2026-11-29 build1"
+#define HOOK_BUILD    "2026-12-25 dev37"
 
 static long sym_delta(const char *a, const char *b) {
     void *pa = dlsym(RTLD_DEFAULT, a), *pb = dlsym(RTLD_DEFAULT, b);
@@ -510,6 +510,32 @@ static int arr_add_str(void *arr, const char *s) {
     return 0;
 }
 
+/* adjacentViewAreas (issue #38, danplaton4): as MHI3's own
+ * AirPlayReceiverSessionViewAreaUpdate and luka-dev's MHI2Q hook fill it, the
+ * list stays empty while the large map (0, 2) is current and names the large
+ * map while the big gauges (1, 3) are, i.e. the larger view the current one
+ * lies in (luka-dev, hook/altscreen/altscreen_hook.c, "[0] tells CarKit that
+ * view-area 0 is adjacent while smallscreen area 1 is current"). The entries
+ * are plain numbers, appended with CFArrayAppendInt64 as luka-dev does;
+ * libairplay exports it on P2711 (ER_G35) and P2873 (dumps, 2026-12-11: array
+ * in r0, the value in r2:r3, returns 0 or kNoMemoryErr). It is looked up only
+ * when view_adjacent asks for it, so a unit without it runs as before: the
+ * list stays empty, logged once. */
+static int adj_add(void *arr, int index) {
+    static int (*app_i64)(void *, int64_t);
+    static int looked;
+    if (!looked) {
+        *(void **)&app_i64 = dlsym(RTLD_DEFAULT, "CFArrayAppendInt64");
+        looked = 1;
+        if (!app_i64) {
+            plog("view_adjacent: CFArrayAppendInt64 missing, adjacentViewAreas stay empty");
+            slog("view_adjacent: CFArrayAppendInt64 missing in libairplay, adjacentViewAreas stay empty");
+        }
+    }
+    if (!app_i64 || !(index & 1)) return 0;     /* large map: nothing adjacent */
+    return app_i64(arr, index - 1) ? -1 : 0;
+}
+
 static int arr_has_str(const void *arr, const char *s) {
     long i, n = ap.arr_count(arr);
     char tmp[64];
@@ -587,7 +613,7 @@ static int add_common(void *d, int night) {
 /* Cluster geometry, overridable without a rebuild: /tmp/altscreen.conf, else
  * cluster/altscreen.conf, lines "key=a,b,..." (phys=W,H in mm;
  * large=x,y,w,h and small=x,y,w,h safe areas; zoom_invert=0/1, default 1;
- * zoom_restore=0/1, default 1, zoom_per_view=0/1, default 1, and
+ * zoom_restore=0/1, default 0, zoom_per_view=0/1, default 1, and
  * zoom_max=N, default 10, see ZOOM_SAVE; speedlimit=0/1, default 1: the
  * phone is asked to draw its speed limit sign on the map, showSpeedLimit in
  * the Maps cluster URL; eta=0/1 and turncard=0/1, both default 1: its arrival
@@ -618,6 +644,9 @@ static struct {
     int speedlimit;
     int eta, turncard;                  /* the phone draws its arrival line / its turn card on the map */
     int keyframe_ms;
+    int max_fps;                        /* maxFPS the phone is told for the cockpit display */
+    int view_anim_ms;                   /* animationDurationMillis of updateViewArea, see load_conf */
+    int view_adjacent;                  /* 1 = adjacentViewAreas as MHI3 fills them, see adj_add */
     int ports[MAX_PORTS], n_ports;      /* ports Audi's filter passes anyway, tried before 6031 */
     char url[160];                      /* showUI URL for experiments; empty = CL_URL */
 } g_conf;
@@ -690,7 +719,7 @@ static void load_conf(void) {
     g_conf.area[0][0] = 500; g_conf.area[0][1] = 155; g_conf.area[0][2] = 940; g_conf.area[0][3] = 410;
     g_conf.area[1][0] = 624; g_conf.area[1][1] = 158; g_conf.area[1][2] = 672; g_conf.area[1][3] = 400;
     g_conf.zoom_invert = 1;             /* A6 C8: positive roller steps zoom out */
-    g_conf.zoom_restore = 1;
+    g_conf.zoom_restore = 0;
     g_conf.zoom_per_view = 1;
     g_conf.zoom_step_ms = ZOOM_STEP_MS_DEFAULT;
     g_conf.zoom_max = 10;
@@ -698,6 +727,15 @@ static void load_conf(void) {
     g_conf.eta = 1;
     g_conf.turncard = 1;
     g_conf.keyframe_ms = 3000;          /* a broken picture heals within this time */
+    /* The phone never sends this many: told 30 it sent 15 to 20 pictures a
+     * second in most of eight cars (1351 minutes of session logs, December
+     * 2026), told 60 an A6 C8 got 39 instead of 20 from Apple Maps, 30 instead
+     * of 17 from Google Maps and 30 instead of 28 from Waze, with fewer gaps
+     * and no more load in dio_manager or the daemon. Audi's own main display
+     * tells the phone 60 as well. max_fps=30 is the way back. */
+    g_conf.max_fps = 60;
+    g_conf.view_anim_ms = 0;            /* with a time the iPhone blurs its map over (250 on the A6, 2026-12-25); 0 looked better there */
+    g_conf.view_adjacent = 0;
     /* Audi's packet filter passes these TCP ports on the hotspot interfaces as
      * it comes (pfctl -sr on an A6 C8, P2711, 2026-11-28: 7300, 6030,
      * 5000-5001, 5010, 6000-6001, 6100, 6200, 7000-7001, 7100, 8080,
@@ -748,6 +786,9 @@ static void load_conf(void) {
             else if (!strcmp(line, "eta")) g_conf.eta = atoi(eq + 1) ? 1 : 0;
             else if (!strcmp(line, "turncard")) g_conf.turncard = atoi(eq + 1) ? 1 : 0;
             else if (!strcmp(line, "keyframe_ms")) g_conf.keyframe_ms = atoi(eq + 1);
+            else if (!strcmp(line, "max_fps")) g_conf.max_fps = atoi(eq + 1);
+            else if (!strcmp(line, "view_anim_ms")) g_conf.view_anim_ms = atoi(eq + 1);
+            else if (!strcmp(line, "view_adjacent")) g_conf.view_adjacent = atoi(eq + 1) ? 1 : 0;
             else if (!strcmp(line, "ports")) {
                 /* ports=6100,6200 picks them; ports=0 goes straight to 6031 as before */
                 int v[MAX_PORTS] = { 0, 0, 0, 0 }, i;
@@ -769,6 +810,10 @@ static void load_conf(void) {
     if (g_conf.zoom_step_ms > 2000) g_conf.zoom_step_ms = 2000;
     if (g_conf.keyframe_ms < 1000) g_conf.keyframe_ms = 1000;
     if (g_conf.keyframe_ms > 60000) g_conf.keyframe_ms = 60000;
+    if (g_conf.max_fps < 15) g_conf.max_fps = 15;
+    if (g_conf.max_fps > 60) g_conf.max_fps = 60;
+    if (g_conf.view_anim_ms < 0) g_conf.view_anim_ms = 0;
+    if (g_conf.view_anim_ms > 1000) g_conf.view_anim_ms = 1000;
     /* Both pairs of view areas are declared to the iPhone (see build_cluster),
      * the command thread selects the pair that fits the layout. Only the x of
      * the small sport area depends on the car (596 or 580), taken from the
@@ -785,18 +830,19 @@ static void load_conf(void) {
         /* also where a tester without a shell can read it: the session log
          * goes to the card's Logs folder */
         slog("cockpit skin %s (small stage offset %d): %s view areas; standard large %d,%d %dx%d, "
-             "small %d,%d %dx%d; sport large %d,%d %dx%d (wide %d,%d %dx%d), small %d,%d %dx%d",
+             "small %d,%d %dx%d; sport large %d,%d %dx%d (wide %d,%d %dx%d), small %d,%d %dx%d; view change %d ms%s",
              name, off, sp ? "sport" : "standard",
              g_conf.area[0][0], g_conf.area[0][1], g_conf.area[0][2], g_conf.area[0][3],
              g_conf.area[1][0], g_conf.area[1][1], g_conf.area[1][2], g_conf.area[1][3],
              g_conf.sport[0][0], g_conf.sport[0][1], g_conf.sport[0][2], g_conf.sport[0][3],
              g_conf.sport_wide[0], g_conf.sport_wide[1], g_conf.sport_wide[2], g_conf.sport_wide[3],
-             g_conf.sport[1][0], g_conf.sport[1][1], g_conf.sport[1][2], g_conf.sport[1][3]);
+             g_conf.sport[1][0], g_conf.sport[1][1], g_conf.sport[1][2], g_conf.sport[1][3],
+             g_conf.view_anim_ms, g_conf.view_adjacent ? ", adjacent" : "");
     }
     plog("conf: phys %dx%d mm, large %d,%d %dx%d, small %d,%d %dx%d, sport large %d,%d %dx%d, "
          "sport wide %d,%d %dx%d, sport small %d,%d %dx%d, zoom_invert %d, "
          "zoom_restore %d, zoom_per_view %d, zoom_max %d, zoom_step_ms %d, speedlimit %d, eta %d, turncard %d, "
-         "keyframe_ms %d%s%s%s",
+         "keyframe_ms %d, max_fps %d, view_anim_ms %d, view_adjacent %d%s%s%s",
          g_conf.phys_w, g_conf.phys_h, g_conf.area[0][0], g_conf.area[0][1], g_conf.area[0][2],
          g_conf.area[0][3], g_conf.area[1][0], g_conf.area[1][1], g_conf.area[1][2],
          g_conf.area[1][3], g_conf.sport[0][0], g_conf.sport[0][1], g_conf.sport[0][2],
@@ -804,7 +850,8 @@ static void load_conf(void) {
          g_conf.sport_wide[3], g_conf.sport[1][0], g_conf.sport[1][1], g_conf.sport[1][2],
          g_conf.sport[1][3], g_conf.zoom_invert, g_conf.zoom_restore, g_conf.zoom_per_view,
          g_conf.zoom_max, g_conf.zoom_step_ms,
-         g_conf.speedlimit, g_conf.eta, g_conf.turncard, g_conf.keyframe_ms, g_conf.url[0] ? ", url " : "", g_conf.url,
+         g_conf.speedlimit, g_conf.eta, g_conf.turncard, g_conf.keyframe_ms, g_conf.max_fps,
+         g_conf.view_anim_ms, g_conf.view_adjacent, g_conf.url[0] ? ", url " : "", g_conf.url,
          f ? "" : " (defaults)");
 }
 
@@ -847,6 +894,7 @@ static void *build_cluster(int night) {
     void *res = NULL;
 
     if (!d || !props || !areas || !adj || !full || !center || !sfull || !scenter || !swide || !streams) goto out;
+    if (g_conf.view_adjacent) adj_add(adj, view);        /* see adj_add; on failure empty, as before */
     if (arr_add_str(props, "Instrument Cluster")) goto out;
     ap.arr_add(areas, full);
     ap.arr_add(areas, center);
@@ -854,7 +902,7 @@ static void *build_cluster(int night) {
     ap.arr_add(areas, scenter);
     ap.arr_add(areas, swide);
     if (set_str(d, "name", "Instrument Cluster") || set_int(d, "type", ALT_TYPE) ||
-        set_int(d, "maxFPS", 30) ||
+        set_int(d, "maxFPS", g_conf.max_fps) ||
         set_int(d, "widthPixels", CL_W) || set_int(d, "heightPixels", CL_H) ||
         set_int(d, "widthPhysical", g_conf.phys_w) || set_int(d, "heightPhysical", g_conf.phys_h) ||
         set_str(d, "uid", CL_UUID) || set_str(d, "uuid", CL_UUID) ||
@@ -927,11 +975,24 @@ static receiver_t *g_rx;                /* current receiver, owned by its thread
  * with the MMI on the radio and no CarPlay audio the session ended every
  * 30 s and the phone reconnected (A6 C8, 2026-11-10).
  *
- * select() below passes every call straight through except exactly that one
- * (readfds holding the keep-alive socket, no write/except sets, timeout 30.0
- * s): when it times out while stream 111 delivered data in the last 30 s, it
- * waits again until 30 s after that data. A phone that really goes away stops
+ * select() below leaves every call as it is except exactly that one (readfds
+ * holding the keep-alive socket, no write/except sets, timeout 30.0 s): when
+ * it times out while stream 111 delivered data in the last 30 s, it waits
+ * again until 30 s after that data. A phone that really goes away stops
  * sending on 111 too, and the session ends as before, at most 30 s later.
+ *
+ * Whether a call is that one is decided when it times out, not when it
+ * begins. The socket is only known here once the phone has connected stream
+ * 111 (ka_attach). Up to beta 7 it was looked for when the call began, so a
+ * wait the thread had begun before that went to the real select() unheld,
+ * and with the keep-alives inside stream 111 nothing woke the thread to call
+ * again: the session ended 30 s after that wait began. Read from this code
+ * and from the session logs, where 203 of 892 sessions in 17 log folders of
+ * several cars lasted 29 or 30 s, none of them with a "held" line
+ * (2026-12-23). Seen in an A6 (P2711) the same day: with the old hook a
+ * session ended 29.8 s after stream 111 connected, its wait had begun 0.2 s
+ * before ka_attach(); with this one the same wait was held ("the wait began
+ * before stream 111").
  */
 #define OFF_KA_SOCK   0x15ec
 #define OFF_KA_PORT   0x15f0
@@ -966,6 +1027,7 @@ static void ka_attach(receiver_t *rx) {
         (gso && type != SOCK_DGRAM)) {
         plog("keep-alive: no idle socket at session+0x%x (fd %d port %d type %d), not held",
              OFF_KA_SOCK, fd, port, type);
+        slog("111: idle keep-alive cannot be held (fd %d port %d type %d)", fd, port, type);
         return;
     }
     pthread_mutex_lock(&g_mtx);
@@ -1039,6 +1101,7 @@ static unsigned long g_ring_dropped;    /* units too large for the ring */
 static volatile int g_ring_head_key;    /* offset 0 holds a keyframe unit or a stream start */
 static long g_zone_t, g_zone_max;       /* ms: keyframe asked in RING_ZONE, longest wait for it */
 static volatile unsigned long g_kf_sent;    /* forceKeyFrame commands of this stream */
+static volatile long g_view_ms;             /* ring_clock_ms() of the last updateViewArea, 0 = noted already */
 
 static void ring_open(void) {
     void *p;
@@ -1146,6 +1209,7 @@ static void ring_restart(void) {
     g_ring_dropped = 0;
     g_zone_t = g_zone_max = 0;
     g_kf_sent = 0;
+    g_view_ms = 0;
     g_ring_t0 = ring_clock_ms();
     if (!g_ring) return;
     wp = g_ring->write_pos;
@@ -1206,6 +1270,9 @@ static void ring_active(int on) {
 static void cmd_done(int status, void *resp, void *ctx) {
     (void)resp;
     plog("command %s answered: status=%d", ctx ? (const char *)ctx : "?", status);
+    /* the view change also on the card (issue #38): did the iPhone take it? */
+    if (ctx && !strcmp((const char *)ctx, "updateViewArea"))
+        slog("command updateViewArea answered: status=%d", status);
 }
 
 /* {type, params {uuid = cluster, [url], [int key = value]}} */
@@ -1247,13 +1314,20 @@ static int send_view_area(void *session, int index) {
     void *params = ap.dict_new(NULL, 0, ap.key_cb, ap.val_cb);
     void *adj = ap.arr_new(NULL, 0, ap.arr_cb);
     int rc = -1;
+    if (adj && g_conf.view_adjacent) adj_add(adj, index);       /* see adj_add; on failure empty, as before */
     if (cmd && params && adj && !set_str(params, "uuid", CL_UUID) &&
-        !set_int(params, "viewAreaIndex", index) && !set_int(params, "animationDurationMillis", 0) &&
+        !set_int(params, "viewAreaIndex", index) &&
+        !set_int(params, "animationDurationMillis", g_conf.view_anim_ms) &&
         !set_val(params, "adjacentViewAreas", adj) &&
         !set_str(cmd, "type", "updateViewArea") && !set_val(cmd, "params", params))
         rc = ap.send_cmd(session, cmd, (void *)cmd_done, (void *)"updateViewArea");
-    plog("command updateViewArea %d (%s%s) sent: rc=%d", index, index & 1 ? "big gauges" : "large map",
-         index == 4 ? ", sport, wide" : index >= 2 ? ", sport" : "", rc);
+    plog("command updateViewArea %d (%s%s, %d ms%s) sent: rc=%d", index, index & 1 ? "big gauges" : "large map",
+         index == 4 ? ", sport, wide" : index >= 2 ? ", sport" : "", g_conf.view_anim_ms, g_conf.view_adjacent ? ", adjacent" : "", rc);
+    /* plog is gone after the restart; a tester without a shell sees this one
+     * in Logs/altscreen-sessions.log (one line per view change) */
+    slog("command updateViewArea %d (%s%s, %d ms%s, adjacentViewAreas %ld) sent: rc=%d", index,
+         index & 1 ? "big gauges" : "large map", index == 4 ? ", sport, wide" : index >= 2 ? ", sport" : "", g_conf.view_anim_ms,
+         g_conf.view_adjacent ? ", adjacent" : "", adj ? ap.arr_count(adj) : -1L, rc);
     rel(adj);
     rel(params);
     rel(cmd);
@@ -1264,13 +1338,17 @@ static int send_view_area(void *session, int index) {
  * IMapClusterServiceWrapper as "zoom <steps>" lines. The HMI owns the file
  * and /tmp is sticky, so this process can neither rename nor empty it: it
  * reads from where it stopped last time (*pos), from 0 again if the file got
- * shorter (recreated). pos < 0 skips what is already there. */
+ * shorter (recreated). pos < 0 skips what is already there; without a file
+ * that is nothing, so the first turn after the unit started counts. */
 static int take_zoom_steps(long *pos) {
     char line[64];
     int sum = 0;
     struct stat st;
     FILE *f;
-    if (stat(ZOOM_PATH, &st) != 0) return 0;
+    if (stat(ZOOM_PATH, &st) != 0) {
+        if (*pos < 0) *pos = 0;     /* no file yet (/tmp is RAM): the first line in it will be new */
+        return 0;
+    }
     if (*pos < 0 || (long)st.st_size < *pos) {
         if (*pos < 0) { *pos = (long)st.st_size; return 0; }
         *pos = 0;
@@ -1302,11 +1380,12 @@ static int take_zoom_steps(long *pos) {
  * count of the current view: when a CarPlay session's video runs (the first
  * stream replays the saved count; later streams of the same session carry on
  * from where the phone is, g_zoom_net) and after every view change
- * (zoom_restore=0 off). It waits until the app's map is up and spaces the
- * steps like a roller turned by hand: in the car, a burst of steps 50 ms
- * apart, 2 s after video start, left the map more zoomed in than it was
- * saved. That slow pace is kept for the replay when a session starts. After a
- * view change the map is up, and the follower steps every zoom_step_ms
+ * (only with zoom_restore=1; the default is off since beta 8, because the
+ * count drifts from the phone's real level). It waits until the app's map is
+ * up and spaces the steps like a roller turned by hand: in the car, a burst of
+ * steps 50 ms apart, 2 s after video start, left the map more zoomed in than
+ * it was saved. That slow pace is kept for the replay when a session starts.
+ * After a view change the map is up, and the follower steps every zoom_step_ms
  * (50..2000): the roller itself sends its steps 50 ms apart, and iOS has no
  * command for an absolute zoom level (the app only gets "zoom in" and "zoom
  * out"), so the pace is the only lever. */
@@ -1381,7 +1460,21 @@ static int ctl_stamp(long *mtime, long *size) {
  * 4.5 s later, so the new decoder gets a fresh one soon after it comes up.
  * The receive path asks for one (kf_now) when it lost a frame, when the ring
  * is about to wrap or has wrapped without one, and a periodic one
- * (keyframe_ms) bounds how long any other damage stays on screen. */
+ * (keyframe_ms) bounds how long any other damage stays on screen.
+ *
+ * After a view change (VIEW_PUSH): the daemon's parser only knows that a
+ * picture is complete when the next one begins, so one picture, at times two,
+ * always wait in the decoder (its log: 1 fed, 0 decoded; 19 fed, 17 shown).
+ * While the map moves nobody sees that. When the phone has nothing more to
+ * draw it stops sending, and the picture on screen is one from the middle of
+ * its animation: on an A6 C8 (P2711, 2026-12-23, video) the arrow stood at 70
+ * to 97 % of its way when the cockpit faded the map in, 0.7 s after the
+ * change, and jumped to its place at 1.05 s. A few keyframes after the
+ * animation push the last picture through, the first ones while the cockpit
+ * still shows no map. */
+static const int VIEW_PUSH[] = { 100, 250, 450, 750 };     /* ms after the end of the phone's animation */
+#define N_VIEW_PUSH   ((int)(sizeof(VIEW_PUSH) / sizeof(VIEW_PUSH[0])))
+
 static void *cmd_main(void *arg) {
     receiver_t *rx = (receiver_t *)arg;
     long mt = 0, sz = 0, nmt, nsz;
@@ -1391,6 +1484,7 @@ static void *cmd_main(void *arg) {
     int card_right = 0;                 /* the last showUI asked for the phone's turn card on the right */
     int vnet[2] = { 0, 0 }, saved[2] = { 0, 0 }, cur, net = 0, lim;
     int follow_at = -1, following = 0, restoring = 0, zoom_tick = -1;
+    int push = N_VIEW_PUSH, push_t0 = 0;    /* next VIEW_PUSH entry, tick of the view change */
     long zoom_pos = -1;
 
     have_ctl = (ctl_stamp(&mt, &sz) == 0);
@@ -1438,10 +1532,13 @@ static void *cmd_main(void *arg) {
             continue;
         }
         lim = g_conf.zoom_max > 10 ? g_conf.zoom_max : 10;
-        /* cockpit view and layout -> view area (every tick until the view is
-         * known: the zoom count belongs to the view on screen) */
-        if (tick % TICKS(250) == 0 || cv < 0) {
-            int v = current_view(), sp = read_skin(NULL, NULL, 0);
+        /* cockpit view and layout -> view area. The view on every tick: the
+         * jar writes it when the cockpit's own animation starts, and the phone
+         * is to move its map along with that, not after it. The layout, which
+         * changes rarely, four times a second. */
+        {
+            int v = current_view(), sp = sport;
+            if (tick % TICKS(250) == 0 || sport < 0) sp = read_skin(NULL, NULL, 0);
             if (sp != sport) {
                 if (sport >= 0) {
                     char name[24];
@@ -1453,10 +1550,20 @@ static void *cmd_main(void *arg) {
             if (v >= 0 && area_index(v, sp, card_right) != view) {
                 cv = v;
                 view = area_index(v, sp, card_right);
-                send_view_area(rx->session, view);
+                if (send_view_area(rx->session, view) == 0) {
+                    g_view_ms = ring_clock_ms();
+                    push = 0;
+                    push_t0 = tick;
+                }
                 if (follow_at >= 0 && follow_at < tick + TICKS(ZOOM_RESTORE_GAP_MS))
                     follow_at = tick + TICKS(ZOOM_RESTORE_GAP_MS);
             }
+        }
+        if (push < N_VIEW_PUSH && tick - push_t0 >= TICKS(g_conf.view_anim_ms + VIEW_PUSH[push])) {
+            push++;
+            send_cmd_int(rx->session, "forceKeyFrame", NULL, NULL, 0, kf_asked++ >= 5);
+            g_kf_sent++;
+            last_kf = tick;
         }
         cur = g_conf.zoom_per_view ? (cv >= 0 ? cv : 1) : 0;
         /* steering-wheel zoom: one changeMapZoomLevel per step, 50 ms apart;
@@ -1729,6 +1836,16 @@ static void receive(receiver_t *rx, int fd) {
     unsigned long long iv_bytes = 0;
     unsigned long iv_frames = 0, iv_idr = 0, iv_peak = 0;
     long st_t0 = 0, st_next = 60000;
+    /* How evenly the pictures arrive: the fastest second and the gaps of the
+     * interval, and over the stream the seconds by their picture count. A
+     * minute average of 16 says nothing about the second a turn animation
+     * stutters in. 100 ms is a missing picture at 15 a second and more. */
+    unsigned long sec_frames = 0, iv_fast = 0, iv_gap100 = 0, iv_gap250 = 0;
+    unsigned long fast = 0, gap100 = 0, gap250 = 0, sec_hist[5] = { 0, 0, 0, 0, 0 };
+    long iv_gap_max = 0;
+    long vw_t0 = 0;                     /* the view change being noted */
+    int vw_n = 0, vw_len = 0, vw_new = 0;
+    char vw[400] = "";
 
     memset(&out, 0, sizeof(out));
     ring_open();
@@ -1801,8 +1918,8 @@ static void receive(receiver_t *rx, int fd) {
                 cfg_h = (int)(h + 0.5f);
                 cfg_p = body[1];
                 cfg_l = body[3];
-                slog("111: stream %dx%d, H.264 profile %u level %u (hook %s)",
-                     cfg_w, cfg_h, (unsigned)cfg_p, (unsigned)cfg_l, HOOK_BUILD);
+                slog("111: stream %dx%d, H.264 profile %u level %u (hook %s, maxFPS %d)",
+                     cfg_w, cfg_h, (unsigned)cfg_p, (unsigned)cfg_l, HOOK_BUILD, g_conf.max_fps);
             }
             rx->streaming = 1;
         } else if (op == 0) {                 /* encrypted access unit */
@@ -1816,21 +1933,52 @@ static void receive(receiver_t *rx, int fd) {
                 if (now - last_rx > pause_max) pause_max = now - last_rx;
                 if (pauses <= 10) slog("111: no video data for %ld ms", now - last_rx);
             }
+            if (last_rx && now - last_rx > 100) {
+                iv_gap100++;
+                gap100++;
+                if (now - last_rx > 250) { iv_gap250++; gap250++; }
+                if (now - last_rx > iv_gap_max) iv_gap_max = now - last_rx;
+            }
             last_rx = now;
             if (!sec_t0) sec_t0 = now;
             if (now - sec_t0 >= 1000) {
+                /* the window closes with the first picture after its second,
+                 * so after a gap it is longer: pictures per second of its span */
+                unsigned long rate = (unsigned long)(sec_frames * 1000 / (unsigned long)(now - sec_t0));
+                if (rate > iv_fast) iv_fast = rate;
+                if (rate > fast) fast = rate;
+                sec_hist[rate < 10 ? 0 : rate < 20 ? 1 : rate < 30 ? 2 : rate < 45 ? 3 : 4]++;
+                sec_frames = 0;
                 if (sec_bytes > peak) peak = sec_bytes;
                 if (sec_bytes > iv_peak) iv_peak = sec_bytes;
                 sec_bytes = 0;
                 sec_t0 = now;
             }
+            sec_frames++;
+            /* view change: when after it which pictures came (K = keyframe),
+             * see VIEW_PUSH; written with the first picture after 2 s */
+            vw_new = 0;
+            if (g_view_ms) {
+                if (g_view_ms != vw_t0) { vw_t0 = g_view_ms; vw_n = 0; vw_len = 0; vw[0] = 0; }
+                if (now - vw_t0 <= 2000) {
+                    vw_n++;
+                    vw_new = 1;
+                } else {
+                    slog("111: after the view change: %d pictures in 2 s, at ms:%s", vw_n, vw_len ? vw : " none");
+                    if (g_view_ms == vw_t0) g_view_ms = 0;
+                }
+            }
             if (!st_t0) st_t0 = now;
             if (now - st_t0 >= st_next) {
                 slog("111: minute %ld: %lu pictures, %lu keyframes, %lu KB, peak %lu KB/s; so far "
-                     "%lu keyframes asked, ring %lu wraps at a keyframe, %lu without, %lu pauses",
+                     "%lu keyframes asked, ring %lu wraps at a keyframe, %lu without, %lu pauses; "
+                     "fastest second %lu pictures, %lu gaps over 100 ms, %lu over 250 ms (longest %ld ms)",
                      st_next / 60000, iv_frames, iv_idr, (unsigned long)(iv_bytes >> 10),
-                     iv_peak / 1024, g_kf_sent, g_ring_keyed, g_ring_wraps, pauses);
+                     iv_peak / 1024, g_kf_sent, g_ring_keyed, g_ring_wraps, pauses,
+                     iv_fast, iv_gap100, iv_gap250, iv_gap_max);
                 iv_frames = iv_idr = iv_peak = 0;
+                iv_fast = iv_gap100 = iv_gap250 = 0;
+                iv_gap_max = 0;
                 iv_bytes = 0;
                 st_next += st_next < 600000 ? 60000 : 600000;
             }
@@ -1877,6 +2025,8 @@ static void receive(receiver_t *rx, int fd) {
                     if (last_idr && now - last_idr > idr_gap) idr_gap = now - last_idr;
                     last_idr = now;
                 }
+                if (vw_new && vw_len < (int)sizeof(vw) - 8)
+                    vw_len += snprintf(vw + vw_len, sizeof(vw) - vw_len, " %ld%s", now - vw_t0, is_idr ? "K" : "");
                 if (build_access_unit(&out, au, plain, ls, is_idr) != 0) {
                     rx->kf_now = 1;           /* out of memory: this frame is missing */
                 } else {
@@ -1920,6 +2070,11 @@ done:
          pauses, pause_max);
     slog("111: ring: %lu wraps at a keyframe (longest wait %ld ms), %lu without, %lu pictures dropped",
          g_ring_keyed, g_zone_max, g_ring_wraps, g_ring_dropped);
+    slog("111: rate: maxFPS %d asked, fastest second %lu pictures, seconds with under 10 / 10-19 / "
+         "20-29 / 30-44 / 45 and more pictures: %lu / %lu / %lu / %lu / %lu, %lu gaps over 100 ms, "
+         "%lu over 250 ms",
+         g_conf.max_fps, fast, sec_hist[0], sec_hist[1], sec_hist[2], sec_hist[3], sec_hist[4],
+         gap100, gap250);
     if (out.f) fclose(out.f);
     free(out.buf);
     free(body);
@@ -2199,37 +2354,48 @@ int AirPlayReceiverSessionSetup(void *session, void *req, void **outResp, void *
 
 typedef int (*fn_select_t)(int, fd_set *, fd_set *, fd_set *, struct timeval *);
 
-/* See "libairplay idle keep-alive" above. Every other call passes through. */
+/* See "libairplay idle keep-alive" above. Every other call returns what the
+ * real select() returns, at the time it returns it. */
 int select(int nfds, fd_set *rd, fd_set *wr, fd_set *ex, struct timeval *tv) {
     static fn_select_t real;
     unsigned char save[128];
     size_t n;
     struct timeval t;
     long left;
-    int fd = g_ka_fd, r, held = 0;
+    int fd, r, held = 0, late;
 
     if (!real) real = (fn_select_t)dlsym(RTLD_NEXT, "select");
     if (!real) { errno = ENOSYS; return -1; }
-    if (fd < 0 || !tv || tv->tv_sec != KA_TIMEOUT || tv->tv_usec != 0 || !rd || wr || ex ||
-        fd >= nfds || !FD_ISSET(fd, rd))
+    if (!tv || tv->tv_sec != KA_TIMEOUT || tv->tv_usec != 0 || !rd || wr || ex || nfds <= 0)
         return real(nfds, rd, wr, ex, tv);
     n = ((size_t)nfds + 31) / 32 * 4;     /* whole 32-bit words, as select uses */
     if (n > sizeof(save)) return real(nfds, rd, wr, ex, tv);
     memcpy(save, rd, n);
+    late = g_ka_fd < 0;                   /* began before stream 111 was there */
     t = *tv;
     for (;;) {
         r = real(nfds, rd, NULL, NULL, &t);
         if (r != 0) return r;
+        /* timed out: rd is empty now. Ours if it waited on the keep-alive socket */
+        fd = g_ka_fd;
+        memcpy(rd, save, n);
+        if (fd < 0 || fd >= nfds || !FD_ISSET(fd, rd)) {
+            if (held) plog("keep-alive: stream 111 ended while held, libairplay's timeout goes ahead");
+            memset(rd, 0, n);
+            return 0;
+        }
         left = g_alt_seen + KA_TIMEOUT - mono_sec();
-        if (g_ka_fd != fd || left <= 0) {
-            if (held) plog("keep-alive: stream 111 silent for %d s too, libairplay's timeout goes ahead", KA_TIMEOUT);
+        if (left <= 0) {
+            plog("keep-alive: stream 111 silent for %d s too, libairplay's timeout goes ahead", KA_TIMEOUT);
+            slog("111: idle keep-alive timeout let through, stream 111 silent for %d s", KA_TIMEOUT);
+            memset(rd, 0, n);
             return 0;
         }
         if (!held++) {
-            plog("keep-alive: libairplay idle timeout held off, stream 111 alive (next check in %ld s)", left);
-            slog("111: idle keep-alive held by stream 111");
+            plog("keep-alive: libairplay idle timeout held off, stream 111 alive (next check in %ld s%s)",
+                 left, late ? ", the wait began before stream 111" : "");
+            slog("111: idle keep-alive held by stream 111%s", late ? " (wait began before the stream)" : "");
         }
-        memcpy(rd, save, n);
         t.tv_sec = left;
         t.tv_usec = 0;
     }

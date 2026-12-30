@@ -304,6 +304,12 @@ backup_and_remove "$CLUSTER_DIR/altscreen.so"
 [[ -f "$CLUSTER_DIR/carplay_phone_off" ]] && rm -f "$CLUSTER_DIR/carplay_phone_off" && print "remove:            $CLUSTER_DIR/carplay_phone_off" && note "remove $CLUSTER_DIR/carplay_phone_off"
 [[ -f "$CLUSTER_DIR/carplay_phone_nomute" ]] && rm -f "$CLUSTER_DIR/carplay_phone_nomute" && print "remove:            $CLUSTER_DIR/carplay_phone_nomute" && note "remove $CLUSTER_DIR/carplay_phone_nomute"
 [[ -f "$CLUSTER_DIR/carplay_phone_log" ]] && rm -f "$CLUSTER_DIR/carplay_phone_log" && print "remove:            $CLUSTER_DIR/carplay_phone_log" && note "remove $CLUSTER_DIR/carplay_phone_log"
+[[ -f "$CLUSTER_DIR/multitouch.so" ]] && backup_and_remove "$CLUSTER_DIR/multitouch.so"
+[[ -f "$CLUSTER_DIR/carplay_wired.so" ]] && backup_and_remove "$CLUSTER_DIR/carplay_wired.so"
+for wired_m in carplay_wired_active carplay_wired_off; do
+    [[ -f "$CLUSTER_DIR/$wired_m" ]] && rm -f "$CLUSTER_DIR/$wired_m" && print "remove:            $CLUSTER_DIR/$wired_m" && note "remove $CLUSTER_DIR/$wired_m"
+done
+[[ -f "$CLUSTER_DIR/multitouch_off" ]] && rm -f "$CLUSTER_DIR/multitouch_off" && print "remove:            $CLUSTER_DIR/multitouch_off" && note "remove $CLUSTER_DIR/multitouch_off"
 [[ -f "$CLUSTER_DIR/cockpit_menu_off" ]] && rm -f "$CLUSTER_DIR/cockpit_menu_off" && print "remove:            $CLUSTER_DIR/cockpit_menu_off" && note "remove $CLUSTER_DIR/cockpit_menu_off"
 [[ -f "$CLUSTER_DIR/aa_navprobe.so" ]] && backup_and_remove "$CLUSTER_DIR/aa_navprobe.so"
 [[ -f "$CLUSTER_DIR/aa_navprobe_off" ]] && rm -f "$CLUSTER_DIR/aa_navprobe_off" && print "remove:            $CLUSTER_DIR/aa_navprobe_off" && note "remove $CLUSTER_DIR/aa_navprobe_off"

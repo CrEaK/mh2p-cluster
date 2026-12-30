@@ -16,7 +16,8 @@ import java.util.Hashtable;
 /**
  * What the driver switched in the cockpit menu's "Smartphone Cockpit" submenu
  * (de.audi.tghu.combinavi.hmi.CarPlayMapMenu), for the settings that have no
- * file of their own: one file, STORE, with "key=0" or "key=1" lines.
+ * file of their own: one file, STORE, with "key=0" or "key=1" lines, and
+ * "turn_animation_dist=" with one of four distances in metres.
  *
  * The rule. The installer decides what is installed (settings.txt and its
  * defaults; the switch files next to the daemon). A key in STORE can only
@@ -45,6 +46,9 @@ public final class ModSettings {
     public static final String HUD = "hud_navigation";
     public static final String FLAG = "destination_flag";
     public static final String ANIMATION = "turn_animation";
+    /** From how many metres the turn animation is shown at the latest: one of DISTANCES, no key = as installed (turn_animation in settings.txt). */
+    public static final String ANIM_DISTANCE = "turn_animation_dist";
+    private static final int[] DISTANCES = { 300, 500, 800, 1000 };
     public static final String AUTO_CAMERA = "park_auto_camera";
     /** With the box over the phone's map: the phone's own turn card there as well (TurnBoxSetting.MODE_BOTH). No row of its own, nothing to install: off until the choice was made. */
     public static final String BOX_AND_CARD = "turn_box_and_card";
@@ -183,6 +187,41 @@ public final class ModSettings {
         }
     }
 
+    /** The distances the menu offers for ANIM_DISTANCE, in the order of its rows. */
+    public static int[] distances() {
+        return (int[]) DISTANCES.clone();
+    }
+
+    /** The distance chosen in the menu; installed until one was chosen, and with the menu off. */
+    public static int distance(int installed) {
+        synchronized (LOCK) {
+            load();
+            Object v = off ? null : VALUES.get(ANIM_DISTANCE);
+            return v == null ? installed : Integer.parseInt((String) v);
+        }
+    }
+
+    /** Called by the menu's rows. Returns a note for the log line. */
+    public static String setDistance(int metres) {
+        synchronized (LOCK) {
+            load();
+            if (!isDistance(String.valueOf(metres))) {
+                return " (not one of the menu's distances, nothing changed)";
+            }
+            VALUES.put(ANIM_DISTANCE, String.valueOf(metres));
+            return store();
+        }
+    }
+
+    private static boolean isDistance(String value) {
+        for (int i = 0; i < DISTANCES.length; ++i) {
+            if (String.valueOf(DISTANCES[i]).equals(value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /* LOCK held */
     private static void load() {
         if (loaded) {
@@ -222,7 +261,8 @@ public final class ModSettings {
                 if (eq > 0 && !line.startsWith("#")) {
                     String key = line.substring(0, eq).trim();
                     String value = line.substring(eq + 1).trim();
-                    if (key.length() > 0 && ("0".equals(value) || "1".equals(value))) {
+                    boolean known = ANIM_DISTANCE.equals(key) ? isDistance(value) : "0".equals(value) || "1".equals(value);
+                    if (key.length() > 0 && known) {
                         VALUES.put(key, value);
                     }
                 }

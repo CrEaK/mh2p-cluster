@@ -39,7 +39,7 @@ The original project sends the phone's next manoeuvre to the cockpit over BAP, t
 - `nav/HudTurnFeed` sits between the phone integrations and the HMI's navigation service. It forwards everything and also hands the phone's manoeuvre, distance, street and arrival time to the handlers that feed the cockpit box and the head-up display.
 - A small library in the navigation process (`dog.so`) makes the navigation's renderer draw its arrow scene, or the destination scene with the flag, for that manoeuvre although Audi has no route. This is the one place where a file of Audi's is changed: the navigation's `libwatchdog.so` gets one more dependency, so the library is loaded. The original is kept and put back on uninstall, byte for byte.
 - The library knows the two builds of the navigation program it was written for (P2711, P2873) and does nothing on any other. If the navigation restarts several times in a row with it, it stays off.
-- With CarPlay the turns come from a library in `dio_manager` (`dio_cluster.so`, the original project's CarPlay turn hook). Wired CarPlay runs in another process, so by cable the box and the head-up display get no turns.
+- With CarPlay the turns come from a library in `dio_manager` (`dio_cluster.so`, the original project's CarPlay turn hook). By cable they reach it through `carplay_wired.so`, see [below](#wired-carplay-since-beta-8).
 - When Audi's navigation starts its own route while the phone guides, the library lets go of its scene instead of stopping it, so Audi's route shows at once.
 
 ## Turn animation (since beta 6)
@@ -59,6 +59,18 @@ While CarPlay runs, Audi's HMI tells the cockpit that the phone is in CarPlay mo
 - CarPlay's call state, signal and provider come from the HMI's own CarPlay interface (DSI) and are written into the models and BAP properties Audi's phone tab and popup read.
 - Answering, ending and dialling go back to CarPlay through the same interface; dialling uses Audi's own way to hand a `tel:` link to the iPhone.
 - A library in `dio_manager`, `carplay_phone.so` (`src/carplay_phone/`), reads the recent calls and favourites and the mute state from CarPlay's own messages to the car and hands them to the Java part through files in `/tmp`.
+
+## Wired CarPlay (since beta 8)
+
+The three libraries above that read CarPlay's messages (turns, calls, EV routing) hang on Audi's own iAP2 library, which carries them over the wireless connection. With a cable `dio_manager` runs iAP2 through another library, the Cinemo SDK, so on their own those three see nothing: the map and the calls would work by cable, the turn in the box, the call lists and mute would not.
+
+`carplay_wired.so` (`src/carplay_wired/`) reads the wired messages at Cinemo's transport and hands them to the same three libraries, as if they had come the wireless way; what they add goes back into the packet on its way to the iPhone. Nothing is written twice and the Java part does not change. It is on by default on P2711 and P2873 with the CarPlay map; `carplay_wired=0` in `settings.txt` leaves it out, `2` only reads along and logs.
+
+## Two fingers for CarPlay on the MMI screen
+
+The MMI's touch screen, the HMI and `dio_manager` all pass every finger on. What cuts them down to one is a setting of `dio_manager` (`screen.fingers`, 1 in Audi's configuration): it decides the touch screen the iPhone is told when CarPlay connects (a HID descriptor) and the size of every touch report. Raising it would not help, because the multi-finger form built into Audi's AirPlay library gives the fingers no numbers, and the iPhone then takes them for one finger that jumps.
+
+A library in `dio_manager`, `multitouch.so` (`src/multitouch/`), takes over the two functions that build the descriptor and the reports. It tells the iPhone a touch screen with two fingers, each with its number, and keeps every finger in its place for as long as it is down. `carplay_multitouch=0` in `settings.txt` leaves it out.
 
 ## CarPlay beside the parking sensors (since beta 6)
 

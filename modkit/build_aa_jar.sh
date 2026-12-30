@@ -5,7 +5,8 @@
 #
 # The release JAR's classes are newer than the sources under lsd/ except for
 # AndroidAuto2Subsystem, which was verified byte-for-byte equivalent to the
-# shipped class (modulo compiler idioms) on 2026-10-17; only that class and
+# shipped class (modulo compiler idioms) on 2026-10-17, and CarPlayManeuverMapper,
+# verified the same way on 2026-12-25; only those two and
 # the classes added by this fork are compiled here. Everything else is taken
 # from the release-derived aa_only JAR unchanged.
 #
@@ -38,8 +39,10 @@ SOURCES=(
     "$REPO/lsd/$PKG/nav/CarPlayMapSwitch.java"
     "$REPO/lsd/$PKG/nav/HudTurnFeed.java"
     "$REPO/lsd/$PKG/nav/TurnAnimation.java"
+    "$REPO/lsd/$PKG/nav/CarSpeed.java"
     "$REPO/lsd/$PKG/nav/FarDistanceAA.java"
     "$REPO/lsd/de/audi/app/terminalmode/smartphone/carplay/FarDistanceCarPlay.java"
+    "$REPO/lsd/de/audi/app/terminalmode/smartphone/carplay/CarPlayManeuverMapper.java"
     "$REPO/lsd/$PKG/nav/ParkWatch.java"
     "$REPO/lsd/$PKG/nav/ParkScreenPolicy.java"
     "$REPO/lsd/$PKG/nav/ParkAutoCameraPolicy.java"

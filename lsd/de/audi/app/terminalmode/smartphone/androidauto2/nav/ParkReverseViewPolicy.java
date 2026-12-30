@@ -3,7 +3,7 @@ package de.audi.app.terminalmode.smartphone.androidauto2.nav;
 import java.io.File;
 
 /**
- * Decides when to press Audi's "rear view" button for the driver (plan:
+ * Decides when to press Audi's "rear view" or "front view" button for the driver (plan:
  * PLAN-carplay-parksensoren.md, "Erweiterung 2"). Plain Java, no Audi types,
  * so it is tested on the Mac.
  *
@@ -23,8 +23,13 @@ import java.io.File;
  *    driver's or Audi's choice;
  *  - after the press, or after the first camera view in this reverse
  *    engagement, it is disarmed: the driver switching back to the front view
- *    in reverse gear stays. Reverse gear out disarms it and switches nothing
- *    back.
+ *    in reverse gear stays.
+ *  - reverse gear out while the camera runs and shows the rear view (same two
+ *    modes): the same the other way round, one press on Audi's front view
+ *    button after DELAY_MS (idea and first version: fantao888, issue 23). Only
+ *    a camera that runs at that moment counts; one the driver opens later is
+ *    left alone. Neutral and park count as "out" too: the car only tells
+ *    whether reverse gear is engaged.
  *
  * It presses while the automatic camera is on (park_auto_camera, in
  * settings.txt or the cockpit menu: whoever wants the camera by itself wants
@@ -38,6 +43,9 @@ public final class ParkReverseViewPolicy {
     public interface Press {
         void press();
 
+        /** Audi's front view button. */
+        void pressFront();
+
         void note(String msg);
     }
 
@@ -49,6 +57,7 @@ public final class ParkReverseViewPolicy {
     public static final long DELAY_MS = 300L;
     public static final String SWITCH_FILE = "/mnt/app/eso/bin/apps/cluster/park_reverse_view";
     public static final String FRONTVIEW = "FRONTVIEW";
+    public static final String REARVIEW = "REARVIEW";
 
     private final Press press;
     private final Switch sw;
@@ -59,6 +68,7 @@ public final class ParkReverseViewPolicy {
     private String mode = "NONE";
     private String view = "NONE";
     private boolean pending;
+    private boolean pendingRear;    /* the waiting press: true = to the rear view, false = to the front view */
     /* one id per press that waits; a waiting thread only fires its own */
     private long requests;
     private long pendingRequest;
@@ -96,10 +106,12 @@ public final class ParkReverseViewPolicy {
                 return;
             }
             reverse = engaged;
-            String cancelled = pending ? "reverse: not pressed (reverse gear out again)" : null;
+            String cancelled = !pending ? null : engaged ? "forward: not pressed (reverse gear in again)"
+                    : "reverse: not pressed (reverse gear out again)";
             pending = false;
+            /* out: only a camera that runs now counts, so nothing stays armed for one opened later */
             armed = engaged;
-            d = engaged ? evaluate() : new Decision(cancelled, false, 0L);
+            d = engaged || vps ? evaluate(engaged, cancelled) : new Decision(cancelled, false, 0L);
         }
         d.run();
     }
@@ -118,19 +130,19 @@ public final class ParkReverseViewPolicy {
             view = v;
             String cancelled = null;
             if (pending) {
-                cancelled = FRONTVIEW.equals(v) && vpsActive
+                cancelled = from(pendingRear).equals(v) && vpsActive
                         ? null
-                        : "reverse: not pressed (view changed first: vps=" + vpsActive + " vpsMode=" + m
+                        : label(pendingRear) + ": not pressed (view changed first: vps=" + vpsActive + " vpsMode=" + m
                                 + " vpsView=" + v + ")";
             }
             if (cancelled != null) {
                 pending = false;
                 d = new Decision(cancelled, false, 0L);
             } else if (pending) {
-                /* still the front view, only the mode changed: keep waiting */
+                /* still the same view, only the mode changed: keep waiting */
                 d = new Decision(null, false, 0L);
             } else {
-                d = reverse && armed ? evaluate() : new Decision(null, false, 0L);
+                d = reverse && armed ? evaluate(true, null) : new Decision(null, false, 0L);
             }
         }
         d.run();
@@ -141,12 +153,24 @@ public final class ParkReverseViewPolicy {
         return pending;
     }
 
-    /* under the lock: reverse gear is in and the rule is armed */
-    private Decision evaluate() {
+    /* the view a press leaves: the front view when it goes to the rear, and the other way round */
+    private static String from(boolean toRear) {
+        return toRear ? FRONTVIEW : REARVIEW;
+    }
+
+    private static String label(boolean toRear) {
+        return toRear ? "reverse" : "forward";
+    }
+
+    /* under the lock. toRear: reverse gear is in and the rule is armed; else it just went out. first: a line to log before */
+    private Decision evaluate(boolean toRear, String first) {
         if (!vps) {
-            return new Decision(null, false, 0L);
+            return new Decision(first, false, 0L);
         }
         armed = false;
+        if (!toRear) {
+            return evaluateFront(first);
+        }
         if (!FRONTVIEW.equals(view)) {
             return new Decision("reverse: nothing to do (camera shows " + view + " in reverse gear)", false, 0L);
         }
@@ -158,9 +182,31 @@ public final class ParkReverseViewPolicy {
             return new Decision("reverse: camera shows the front view in reverse gear; neither park_reverse_view"
                     + " nor the automatic camera is on, nothing sent", false, 0L);
         }
+        return schedule(true, first);
+    }
+
+    /* under the lock: reverse gear just went out and the camera runs */
+    private Decision evaluateFront(String first) {
+        String why = null;
+        if (!REARVIEW.equals(view)) {
+            why = "forward: nothing to do (camera shows " + view + ")";
+        } else if (!"PARKBOX".equals(mode) && !"CROSSING".equals(mode)) {
+            why = "forward: rear view in mode " + mode + ", left alone";
+        } else if (!sw.on()) {
+            why = "forward: camera shows the rear view; neither park_reverse_view nor the automatic camera is on,"
+                    + " nothing sent";
+        }
+        if (why != null) {
+            return new Decision(first != null ? first : why, false, 0L);
+        }
+        return schedule(false, first);
+    }
+
+    private Decision schedule(boolean toRear, String first) {
         pending = true;
+        pendingRear = toRear;
         pendingRequest = ++requests;
-        return new Decision(null, true, pendingRequest);
+        return new Decision(first, true, pendingRequest);
     }
 
     private final class Decision {
@@ -198,7 +244,7 @@ public final class ParkReverseViewPolicy {
             synchronized (this) {
                 pending = false;
             }
-            press.note("reverse: not pressed (no thread: " + t + ")");
+            press.note("view: not pressed (no thread: " + t + ")");
         }
     }
 
@@ -208,20 +254,28 @@ public final class ParkReverseViewPolicy {
         } catch (InterruptedException e) {
             // go on: the checks below decide
         }
+        boolean toRear;
         synchronized (this) {
             if (!pending || pendingRequest != id) {
                 return;
             }
             pending = false;
-            if (!reverse || !vps || !FRONTVIEW.equals(view)) {
+            toRear = pendingRear;
+            if (reverse != toRear || !vps || !from(toRear).equals(view)) {
                 return;
             }
         }
-        press.note("reverse: camera still shows the front view in reverse gear, pressing Audi's rear view button");
+        press.note(toRear
+                ? "reverse: camera still shows the front view in reverse gear, pressing Audi's rear view button"
+                : "forward: reverse gear is out and the camera still shows the rear view, pressing Audi's front view button");
         try {
-            press.press();
+            if (toRear) {
+                press.press();
+            } else {
+                press.pressFront();
+            }
         } catch (Throwable t) {
-            press.note("reverse: press failed: " + t);
+            press.note(label(toRear) + ": press failed: " + t);
         }
     }
 }

@@ -5,7 +5,8 @@
 # written exactly as JSON (true / false / a number / "a string"). Keys are
 # looked up in the top-level "config" block of cluster_config.json; the
 # inline mirror and gal_h264 objects of that block are reached as
-# gal_h264.mode, mirror.zoomX and so on. carConfig entries are not touched.
+# gal_h264.mode, mirror.zoomX and so on. carConfig entries are not touched
+# (on Audi the installer sets the release's Porsche entries there aside).
 # Re-running the installer without config_overrides.txt reinstalls the
 # shipped config.
 #

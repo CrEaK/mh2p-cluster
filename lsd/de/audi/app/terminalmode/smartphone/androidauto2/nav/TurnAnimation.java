@@ -4,7 +4,9 @@
  *
  * Off unless the installer wrote /mnt/app/eso/bin/apps/cluster/turn_anim. Its
  * first line is the distance in metres from which on the animation is shown
- * (empty or not a number: 300).
+ * (empty or not a number: 300), the cockpit menu can choose another one
+ * (ModSettings.distance). That is the least: a faster car gets it earlier
+ * (limitFor), and a turn once shown stays to its end.
  *
  * The drawing is done by maneuver_render (luka-dev's renderer, src/maneuver_render
  * in this fork), started by the boot script with CR_BOX=1: it holds the cockpit's
@@ -19,7 +21,8 @@
  *   - the phone guides, the turn is one the renderer draws, its distance is known
  *     and at most the threshold: CMD_MANEUVER (icon, exit angle and side streets
  *     from the BAP descriptor, in half degrees), then CMD_PROGRESS while the
- *     distance goes down (fill level 16 at the threshold to 0 at the turn) and
+ *     distance goes down (fill level 16 where the turn came up to 0 at the turn,
+ *     see barFrom()) and
  *     CMD_TEXT with the distance ("300 m"), centred in the renderer's header;
  *   - otherwise CMD_CLEAR: the renderer shows Audi's box again. Hidden again only
  *     20 m beyond the threshold, so a distance that jitters at the threshold does
@@ -102,6 +105,13 @@
  * 400 m down to the first under 100 m goes to the log with the time since the
  * one before, what it was taken as and where the bar was.
  *
+ * What a full bar stands for (tester-02's S6, 2026-12-27). It was the distance
+ * from which the turn may be shown; a turn that follows another one comes up
+ * much nearer, and its bar was mostly grey from the start (200 m with 500 m in
+ * the menu: 6 of 16 boxes; an exit counted from 2100 m and first shown at
+ * 1300 m: 4 of 16 at 600 m). barFrom() settles it once for each turn, when it
+ * comes up.
+ *
  * Java 1.4 source level.
  */
 package de.audi.app.terminalmode.smartphone.androidauto2.nav;
@@ -116,7 +126,7 @@ import java.net.Socket;
 
 public final class TurnAnimation implements Runnable {
     static final String MARKER = "/mnt/app/eso/bin/apps/cluster/turn_anim";
-    static final String BUILD = "balken3";  /* in the log's first line of this class */
+    static final String BUILD = "tempo2";  /* in the log's first line of this class */
     static final int PORT = 19800;
     static final int DEFAULT_METERS = 300;
     static final int HIDE_MARGIN = 20;
@@ -135,6 +145,24 @@ public final class TurnAnimation implements Runnable {
     static final long BAR_TICK_MS = 100L;   /* how often the running bar is looked at */
     static final int BAR_LOG_FROM = 400;    /* the log has such a phone's distances from here down */
     static final int BAR_LOG_MAX = 400;     /* lines a run */
+
+    /*
+     * How far before the turn the animation starts (limitFor): the menu's or settings.txt's distance at least, at
+     * speed LEAD_S seconds before the turn, at most LEAD_MAX metres; exits and forks on a motorway from EXIT_METERS
+     * (that rule is fantao888's, issue 23). The speed is the car's own (CarSpeed) or, without it, the one the phone's
+     * distances give.
+     */
+    static final int LEAD_S = 22;           /* 300 m at 50 km/h */
+    static final int LEAD_MAX = 1500;
+    static final int EXIT_METERS = 2100;
+    static final int EXIT_SPEED = 26667;    /* mm/s, 96 km/h */
+    static final long CAR_SPEED_MS = 10000L;    /* the car's own speed counts for this long */
+    static final int BAR_S = 15;            /* a full bar stands for at least this many seconds at the car's speed */
+    static final int BAR_LEAST = 100;       /* a full bar stands for at least this many metres */
+    static final int GUESS_FROM = 5000;     /* a speed from the phone's distances only this near */
+    static final int GUESS_MIN_METERS = 100;
+    static final long GUESS_MIN_MS = 1500L;
+    static final long GUESS_MS = 30000L;    /* ... and it counts for this long */
 
     /* protocol.h / mh2p/text.h of the renderer */
     static final int CMD_MANEUVER = 0x01;
@@ -211,6 +239,19 @@ public final class TurnAnimation implements Runnable {
     private static StringBuffer barNotes;   /* lines for the log, written by the writer thread */
     private static int barLogged;
 
+    /* the speed for limitFor(). The car's own: written by CarSpeed, on its own lock */
+    private static final Object SPEED = new Object();
+    private static int carSpeed = -1;       /* mm/s, -1 = none */
+    private static long carSpeedAt;
+    /* the one from the phone's distances, see guess(); STATE held */
+    private static int guessSpeed = -1;     /* mm/s, -1 = none */
+    private static long guessSpeedAt;
+    private static int guessMeters = -1;    /* the distance it is measured from, -1 = none */
+    private static long guessAt;
+    private static boolean guessExact;      /* guessMeters is where the car was then, not a rounded one it was in already */
+    private static int guessElement = -1;
+    private static boolean relimit;         /* the menu's distance changed: a turn that is shown is looked at anew */
+
     private static OutputStream out;        /* the renderer's connection, guarded by STATE */
     private static Socket socket;
 
@@ -219,6 +260,8 @@ public final class TurnAnimation implements Runnable {
     private static String sentKey = "";
     private static int sentLevel = -1;
     private static int sentMeters = -1;
+    private static int shownFull;           /* the metres a full bar stands for, for the turn that is shown */
+    private static int shownLimit;          /* the distance the turn that is shown started from; it keeps it to its end */
     private static long gapUntil;
     private static String sentText = "";
     private static String lastLog = "";
@@ -251,7 +294,7 @@ public final class TurnAnimation implements Runnable {
                 return;
             }
             started = true;
-            threshold = readThreshold();
+            threshold = menuDistance();
         }
         try {
             Thread a = new Thread(new TurnAnimation(true), "TurnAnimation-accept");
@@ -264,6 +307,101 @@ public final class TurnAnimation implements Runnable {
                     + PORT + " (" + BUILD + ")");
         } catch (Throwable t) {
             HudTurnFeed.log("turn animation: could not start: " + t);
+        }
+    }
+
+    /** The least distance: chosen in the cockpit menu, else as installed. Never throws. */
+    public static int menuDistance() {
+        int installed = readThreshold();
+        try {
+            return ModSettings.distance(installed);
+        } catch (Throwable t) {
+            return installed;
+        }
+    }
+
+    /** The car's own speed in mm/s, -1 = not known now (CarSpeed, often: store only). */
+    static void carSpeed(int mms) {
+        synchronized (SPEED) {
+            carSpeed = mms;
+            carSpeedAt = System.currentTimeMillis();
+        }
+    }
+
+    /**
+     * The metres a full bar stands for, settled when a turn comes up: the way that is left then, at least what the
+     * car covers in BAR_S seconds (so a turn that comes up very near is not drawn as a long way), at least BAR_LEAST;
+     * never more than the distance the turn may be shown from. toTurn is the bar's own distance (barDistance()).
+     */
+    static int barFrom(int toTurn, int mms, int limit) {
+        long far = mms > 0 ? (long) mms * BAR_S / 1000L : 0L;
+        int full = Math.max(Math.max(toTurn, BAR_LEAST), (int) Math.min(far, (long) limit));
+        return Math.min(full, limit);
+    }
+
+    private static int carSpeedNow(long now) {
+        synchronized (SPEED) {
+            return carSpeed >= 0 && now - carSpeedAt <= CAR_SPEED_MS ? carSpeed : -1;
+        }
+    }
+
+    static boolean exitOrFork(int el) {
+        return el >= 15 && el <= 20;            /* exits, service roads, forks */
+    }
+
+    /** From how many metres on the manoeuvre is shown: least is the menu's distance, mms the speed (-1 = not known). */
+    static int limitFor(int el, int least, int mms) {
+        int limit = least;
+        if (mms > 0) {
+            long far = (long) mms * LEAD_S / 1000L;
+            limit = Math.max(limit, (int) Math.min(far, (long) LEAD_MAX));
+            if (mms >= EXIT_SPEED && exitOrFork(el)) {
+                limit = Math.max(limit, EXIT_METERS);
+            }
+        }
+        return limit;
+    }
+
+    /**
+     * STATE held (update()). The speed from the phone's distances: over at least GUESS_MIN_METERS and GUESS_MIN_MS
+     * of one manoeuvre. A phone that rounds to hundreds is somewhere within its first one, so the way is measured
+     * from the next one on: from the first one on, 100 m in 2 s would come out at 180 km/h.
+     */
+    static void guess(boolean guides, int el, int toTurn, long now) {
+        synchronized (STATE) {
+            if (!guides || toTurn < 0 || toTurn > GUESS_FROM || el != guessElement || guessMeters < 0
+                    || toTurn > guessMeters) {
+                /* nothing to go by, or another manoeuvre: its way starts here, the speed stays for GUESS_MS */
+                guessElement = el;
+                guessMeters = guides && toTurn >= 0 && toTurn <= GUESS_FROM ? toTurn : -1;
+                guessAt = now;
+                guessExact = !hundred(toTurn);
+                if (!guides) {
+                    guessSpeed = -1;
+                }
+                return;
+            }
+            if (toTurn == guessMeters) {
+                return;
+            }
+            if (!guessExact) {
+                guessMeters = toTurn;
+                guessAt = now;
+                guessExact = true;
+                return;
+            }
+            int way = guessMeters - toTurn;
+            long ms = now - guessAt;
+            if (way < GUESS_MIN_METERS || ms < GUESS_MIN_MS) {
+                return;
+            }
+            long v = way * 1000000L / ms;
+            if (v <= SPEED_MAX) {
+                guessSpeed = (int) v;
+                guessSpeedAt = now;
+            }
+            guessMeters = toTurn;
+            guessAt = now;
         }
     }
 
@@ -281,6 +419,11 @@ public final class TurnAnimation implements Runnable {
         synchronized (STATE) {
             if (!started) {
                 return;
+            }
+            int least = menuDistance();
+            if (least != threshold) {
+                threshold = least;
+                relimit = true;
             }
             boolean g = phoneGuides && allowed();
             /* also when only the Head-up Display row changed: send() tells the renderer (CMD_HUD_TURNS) */
@@ -312,7 +455,9 @@ public final class TurnAnimation implements Runnable {
             if (!started) {
                 return;
             }
-            track(guides, mainElement, dir, toTurn, fromCarPlay, System.currentTimeMillis());
+            long now = System.currentTimeMillis();
+            track(guides, mainElement, dir, toTurn, fromCarPlay, now);
+            guess(guides, mainElement, toTurn, now);
             phoneGuides = guides;
             guiding = guides && allowed();
             element = mainElement;
@@ -398,8 +543,9 @@ public final class TurnAnimation implements Runnable {
 
     private static void write() {
         while (true) {
-            boolean guides, fresh, cp;
-            int el, dir, m, limit;
+            boolean guides, fresh, cp, anew;
+            int el, dir, m, limit, least, speed;
+            String from;
             byte[] sd;
             String text;
             OutputStream o;
@@ -485,7 +631,17 @@ public final class TurnAnimation implements Runnable {
                 m = meters;
                 text = distance;
                 cp = carplay;
-                limit = threshold;
+                least = threshold;
+                anew = relimit;
+                relimit = false;
+                long now = System.currentTimeMillis();
+                speed = carSpeedNow(now);
+                from = "the car's";
+                if (speed < 0) {
+                    speed = guessSpeed >= 0 && now - guessSpeedAt <= GUESS_MS ? guessSpeed : -1;
+                    from = "from the phone's distances";
+                }
+                limit = limitFor(el, least, speed);
                 fresh = connectedNew;
                 connectedNew = false;
                 o = out;
@@ -494,6 +650,8 @@ public final class TurnAnimation implements Runnable {
                 barTick = false;
                 continue;
             }
+            String why = "at least " + least + " m, " + (speed < 0 ? "speed not known"
+                    : (int) ((speed * 36L + 5000L) / 10000L) + " km/h, " + from);
             long left = gapUntil - System.currentTimeMillis();
             if (left > 0L && !fresh) {
                 /* between two turns that follow at once: Audi's picture stays for the rest of the pause */
@@ -530,7 +688,7 @@ public final class TurnAnimation implements Runnable {
                 }
             }
             try {
-                send(o, fresh, guides, el, dir, sd, m, text, limit, cp);
+                send(o, fresh, guides, el, dir, sd, m, text, limit, speed, anew, why, cp);
             } catch (Throwable t) {
                 barTick = false;
                 HudTurnFeed.log("turn animation: renderer gone (" + t + ")");
@@ -544,7 +702,7 @@ public final class TurnAnimation implements Runnable {
     }
 
     private static void send(OutputStream o, boolean fresh, boolean guides, int el, int dir, byte[] sd, int m,
-            String text, int limit, boolean cp) throws Exception {
+            String text, int limit, int speed, boolean anew, String why, boolean cp) throws Exception {
         int hud = hudOn() ? 1 : 0;
         if (fresh || hud != sentHud) {
             /*
@@ -572,7 +730,13 @@ public final class TurnAnimation implements Runnable {
             sentLaneKey = "";
         }
         byte[] turn = guides ? maneuver(el, dir, sd, 16) : null;
-        int hideAt = sentShown ? limit + HIDE_MARGIN : limit;
+        boolean another = sentShown && sentMeters >= 0 && m > sentMeters + JUMP_METERS;
+        /* a turn that is shown keeps the distance it started from: it does not go away when the car slows down */
+        boolean keep = sentShown && !another && !anew;
+        if (keep) {
+            limit = shownLimit;
+        }
+        int hideAt = sentShown && !anew ? limit + HIDE_MARGIN : limit;
         boolean show = turn != null && m >= 0 && m <= hideAt;
         if (!show) {
             if (sentShown || fresh) {
@@ -592,7 +756,6 @@ public final class TurnAnimation implements Runnable {
             laneWatch("turn update");
             return;
         }
-        boolean another = sentShown && sentMeters >= 0 && m > sentMeters + JUMP_METERS;
         if (another && m >= GAP_MIN_METERS && !new File(MARKER + "_nogap").exists()) {
             o.write(simple(CMD_CLEAR));
             o.flush();
@@ -612,9 +775,18 @@ public final class TurnAnimation implements Runnable {
             }
             return;
         }
+        shownLimit = limit;
         barOff = new File(MARKER + "_nosmooth").exists();
         long now = System.currentTimeMillis();
-        int lv = level(barOff ? m : barDistance(m, now), limit);
+        int bar = barOff ? m : barDistance(m, now);
+        if (!sentShown || another) {
+            shownFull = barFrom(bar, speed, limit);     /* the menu's distance changed meanwhile: the bar stays */
+        }
+        if (!keep) {
+            say("turn animation: shown from " + limit + " m on (" + why + "), now " + m + " m, a full bar is "
+                    + shownFull + " m");
+        }
+        int lv = level(bar, shownFull);
         String body = cp ? readFile(CP_STATE, 16384) : null;
         int[] raw = body != null ? readRaw(body) : null;
         String key = el + "/" + dir + "/" + hex(sd) + "/" + (raw != null ? csv(raw) : "");
@@ -829,17 +1001,16 @@ public final class TurnAnimation implements Runnable {
 
     /* Writer thread, between two words of the phone: the bar where it has run on to. It only goes down here. */
     private static void runBar(OutputStream o) throws Exception {
-        int m, limit;
+        int m;
         synchronized (STATE) {
             m = guiding ? meters : -1;
-            limit = threshold;
         }
         if (!sentShown || barOff || m < 0 || m != sentMeters) {
             barTick = false;
             return;
         }
         long now = System.currentTimeMillis();
-        int lv = level(barDistance(m, now), limit);
+        int lv = level(barDistance(m, now), shownFull);
         if (lv < sentLevel) {
             o.write(progress(lv));
             o.flush();
@@ -1176,15 +1347,15 @@ public final class TurnAnimation implements Runnable {
 
     /* ---- packets (static and pure, for the tests) ---- */
 
-    /** Fill level of the arrow: 16 at the threshold (and beyond), 0 at the turn. */
-    static int level(int toTurn, int limit) {
-        if (limit <= 0 || toTurn >= limit) {
+    /** Fill level of the arrow: 16 at full metres (and beyond), 0 at the turn. */
+    static int level(int toTurn, int full) {
+        if (full <= 0 || toTurn >= full) {
             return 16;
         }
         if (toTurn <= 0) {
             return 0;
         }
-        return (toTurn * 16 + limit / 2) / limit;
+        return (toTurn * 16 + full / 2) / full;
     }
 
     /** A BAP direction (256 steps, counter-clockwise) as the renderer's degrees (clockwise, -180 < d <= 180). */

@@ -292,6 +292,18 @@ esac
 #                           carplay_phone.so with the CarPlay map)
 #   carplay_phone_log=0|1   carplay_phone_log.txt; the phone's logs (also on
 #                           with diag.txt), off by default
+#   carplay_multitouch=0|1  two fingers for CarPlay on the MMI screen (zoom,
+#                           rotate and tilt in the map apps); on by default
+#                           on Audi P2711 and P2873 (multitouch.so with the
+#                           CarPlay map), 0 turns it off
+#   carplay_wired=0|1|2     wired CarPlay with what wireless has (turns in the
+#                           box and on the head-up display, recents,
+#                           favourites, mute, EV routing): carplay_wired.so
+#                           in dio_manager hands wired iAP2 to the hooks
+#                           (marker cluster/carplay_wired_active). On by
+#                           default on Audi P2711 and P2873 with the CarPlay
+#                           map, nowhere else. 0 turns it off, 2 only
+#                           measures (reads along, logs, changes nothing)
 #   cockpit_size=WxH|auto   cockpit_size.txt
 #   daemon_log=0|1          daemon_log.txt
 #   carplay_park_sensors=0|1  park_sensors.txt; on by default on Audi P2711 and
@@ -330,11 +342,12 @@ rm -f "$SETTINGS_STAGE"
 if [[ -f "$SETTINGS_SRC" ]]; then
     awk '{ sub(/\r$/, ""); sub(/#.*$/, ""); gsub(/[ \t]/, "") }
          /^$/ { next }
-         /^(carplay_map|turn_box|turn_box_on_map|destination_flag|carplay_turns|carplay_phone|carplay_phone_log|daemon_log|carplay_park_sensors|turn_animation_rename|park_auto_camera|park_reverse_view|cockpit_menu|aa_view_insets|aa_arrival|aa_arrival_line)=[01]$/ { print; next }
+         /^(carplay_map|turn_box|turn_box_on_map|destination_flag|carplay_turns|carplay_phone|carplay_phone_log|carplay_multitouch|daemon_log|carplay_park_sensors|turn_animation_rename|park_auto_camera|park_reverse_view|cockpit_menu|aa_view_insets|aa_arrival|aa_arrival_line)=[01]$/ { print; next }
          /^hud_navigation=[012]$/ { print; next }
+         /^carplay_wired=[012]$/ { print; next }
          /^turn_animation=[0-9]+$/ { print; next }
          /^cockpit_size=([0-9]+[xX][0-9]+|auto)$/ { print tolower($0); next }
-         /^(map_area_large|map_area_small|map_area_sport_large|map_area_sport_small|map_area_sport_wide|map_size_mm|map_turn_card|map_arrival_line|map_speed_limit|map_ports|map_keyframe_ms|zoom_invert|zoom_restore|zoom_per_view|zoom_max|zoom_step_ms)=[0-9]+(,[0-9]+)*$/ { print; next }
+         /^(map_area_large|map_area_small|map_area_sport_large|map_area_sport_small|map_area_sport_wide|map_size_mm|map_turn_card|map_arrival_line|map_speed_limit|map_ports|map_keyframe_ms|map_max_fps|map_view_anim_ms|map_view_adjacent|zoom_invert|zoom_restore|zoom_per_view|zoom_max|zoom_step_ms)=[0-9]+(,[0-9]+)*$/ { print; next }
          { print "BAD=" $0 }' "$SETTINGS_SRC" > "$SETTINGS_STAGE" 2>/dev/null
     while IFS='=' read -r SETTINGS_K SETTINGS_V; do
         case "$SETTINGS_K" in
@@ -382,6 +395,8 @@ WANT_AUTOCAM=0; card_switch park_auto_camera park_auto_camera.txt && WANT_AUTOCA
 WANT_REVVIEW=0; card_switch park_reverse_view park_reverse_view.txt && WANT_REVVIEW=1
 WANT_PHONE=0; card_switch carplay_phone carplay_phone.txt $NAV_DEFAULT && WANT_PHONE=1
 WANT_PLOG=0;  card_switch carplay_phone_log carplay_phone_log.txt && WANT_PLOG=1
+WANT_MT=0;    card_switch carplay_multitouch carplay_multitouch.txt $NAV_DEFAULT && WANT_MT=1
+WANT_WIRED="${SET_carplay_wired:-$NAV_DEFAULT}"
 WANT_AA_INSETS=0; card_switch aa_view_insets aa_view_insets.txt 1 && WANT_AA_INSETS=1
 WANT_AA_ARRIVAL=0; card_switch aa_arrival aa_arrival.txt 1 && WANT_AA_ARRIVAL=1
 WANT_AA_LINE=0; card_switch aa_arrival_line aa_arrival_line.txt 1 && WANT_AA_LINE=1
@@ -831,6 +846,52 @@ if [[ $WANT_PHONE -eq 1 ]]; then
         fi
     fi
 fi
+# Two fingers for CarPlay on the MMI screen (carplay_multitouch, on by default
+# on Audi P2711 and P2873): multitouch.so in dio_manager tells the iPhone a
+# touch screen with two fingers, each with its number, and writes the touch
+# reports in that form (the unit's own setting is one finger). It goes in
+# through the same wrapper as the map hook, so it needs the CarPlay map. Zoom
+# with two fingers ran in an A6 C8 on P2711; what it relies on in libairplay
+# was read in the P2711 and P2873 builds. Elsewhere on Audi it stays off until
+# carplay_multitouch=1 asks for it; a unit that hands the hook something else
+# than expected keeps its own single finger.
+MT_SRC="$MOD_PATH/multitouch/multitouch.so"
+MT_ON=0
+MT_WHY=""
+if [[ $WANT_MT -eq 1 ]]; then
+    if [[ "$OEM" != "AU" ]]; then
+        MT_WHY="carplay_multitouch works on Audi only, this is oem=$OEM"
+    elif [[ $ALTSCREEN -ne 1 ]]; then
+        MT_WHY="it needs the CarPlay map: carplay_map=1 or enable_carplay_altscreen.txt"
+    elif [[ ! -f "$MT_SRC" ]]; then
+        MT_WHY="multitouch/${MT_SRC##*/} is not on the card"
+    else
+        MT_ON=1
+    fi
+fi
+# Wired CarPlay with what wireless has (carplay_wired, on by default on Audi
+# P2711 and P2873):
+# carplay_wired.so in dio_manager hands wired iAP2, which runs through the
+# Cinemo SDK there and not through libesoiap2, to the hooks that are already
+# loaded (dio_cluster.so, carplay_phone.so, evroute.so). Audi software P2711
+# and P2873 only: that is where dio_manager's two iAP2 services and the Cinemo
+# functions the hook takes over were read (src/carplay_wired/check.sh).
+# Driven with in an A6 C8 on P2711 (2026-12-29); on P2873 only checked against
+# that software's files. 1 = bridge, 2 = measure only.
+WIRED_SRC="$MOD_PATH/carplay_wired/carplay_wired.so"
+WIRED_ON=0
+WIRED_WHY=""
+if [[ "$WANT_WIRED" != 0 ]]; then
+    if [[ "$OEM" != "AU" || ( "$SOFTWARE_VERSION" != 2711 && "$SOFTWARE_VERSION" != 2873 ) ]]; then
+        WIRED_WHY="carplay_wired works on Audi software P2711 and P2873 only, this is oem=$OEM sw=$SOFTWARE_VERSION"
+    elif [[ $ALTSCREEN -ne 1 ]]; then
+        WIRED_WHY="it needs the CarPlay map: carplay_map=1 or enable_carplay_altscreen.txt"
+    elif [[ ! -f "$WIRED_SRC" ]]; then
+        WIRED_WHY="carplay_wired/${WIRED_SRC##*/} is not on the card"
+    else
+        WIRED_ON="$WANT_WIRED"
+    fi
+fi
 
 # ---- Preflight: what is at gal and dio_manager ------------------------------
 # The mod keeps the unit's own program as NAME.real and puts its wrapper at
@@ -1267,7 +1328,7 @@ chmod 644 "$CLUSTER_DIR/cluster_config.json" 2>/dev/null
 # gal_h264.codecRes, gal_h264.zoomY, ...) sets a scalar inside the inline
 # "mirror" / "gal_h264" object of the config block, which is what the
 # readers use when carConfig has no entry for the car. carConfig,
-# dynamicThresholds and countries are never touched. The shipped file has
+# dynamicThresholds and countries are never touched here. The shipped file has
 # CRLF line endings; they are dropped on rewrite so the block tracking and
 # the JSON stay consistent. Returns 1 if the key was not found (file
 # unchanged).
@@ -1319,6 +1380,34 @@ apply_override() {
     return 1
 }
 
+# Audi: put the release's Porsche entries in carConfig out of reach. The JAR
+# looks its settings up by "carClass_generation" and does not check the brand,
+# so an Audi with the numbers of a Porsche got that car's settings instead of
+# the Audi defaults below (gal_h264.mode "letter": the map only 1283 of 1920
+# points wide). The entries stay in the file under another name; an entry that
+# does not carry the release's Porsche name is an owner's own and is kept.
+if [[ "$OEM" == "AU" ]]; then
+    PCFG="$CLUSTER_DIR/cluster_config.json"
+    if awk '
+        BEGIN { n = 0; held = 0 }
+        { sub(/\r$/, "") }
+        held {
+            if ($0 ~ /"name"[ \t]*:[ \t]*"(Cayenne E3|911 992|Panamera G2|Macan)"/) { sub(/"/, "\"porsche_", hold); n++ }
+            print hold; held = 0
+        }
+        /^[ \t]*"(5_3|6_8|6_2|4_1)"[ \t]*:[ \t]*[{][ \t]*$/ { hold = $0; held = 1; next }
+        { print }
+        END { if (held) print hold; if (n == 0) exit 3 }
+    ' "$PCFG" > "$PCFG.ovr"; then
+        mv -f "$PCFG.ovr" "$PCFG" && chmod 644 "$PCFG" 2>/dev/null
+        print "audi default:      Porsche entries in cluster_config.json set aside, the global values apply"
+        note "override $PCFG carConfig Porsche entries renamed (audi default)"
+    else
+        rm -f "$PCFG.ovr"
+        print "audi default:      no Porsche entries in cluster_config.json"
+    fi
+fi
+
 # CarPlay map video in the cockpit (enable_carplay_altscreen.txt, checked in
 # the preflight). The hook goes next to the daemon, the dio_manager wrapper
 # preloads it whenever it is there, and the Persist script starts the packet
@@ -1356,7 +1445,7 @@ if [[ $ALTSCREEN -eq 1 ]]; then
     if [[ -f "$ALT_CONF_SRC" ]]; then
         ALT_CONF_WHO="altscreen_conf.txt"
         awk '{ sub(/\r$/, ""); sub(/[ \t]*#.*$/, ""); gsub(/^[ \t]+|[ \t]+$/, "") }
-             /^(phys|large|small|sport_large|sport_small|sport_wide|zoom_invert|zoom_restore|zoom_per_view|zoom_max|zoom_step_ms|speedlimit|eta|turncard|ports|keyframe_ms)=[0-9]+(,[0-9]+)*$/ { print; next }
+             /^(phys|large|small|sport_large|sport_small|sport_wide|zoom_invert|zoom_restore|zoom_per_view|zoom_max|zoom_step_ms|speedlimit|eta|turncard|ports|keyframe_ms|max_fps|view_anim_ms|view_adjacent)=[0-9]+(,[0-9]+)*$/ { print; next }
              /./ { bad++ }
              END { exit (bad > 0 ? 1 : 0) }' "$ALT_CONF_SRC" > "$ALT_CONF_STAGE" 2>/dev/null
         [[ $? -ne 0 ]] && print "altscreen conf:    WARN altscreen_conf.txt has lines that are not key=numbers with a known key; they are ignored"
@@ -1376,6 +1465,9 @@ if [[ $ALTSCREEN -eq 1 ]]; then
                 map_speed_limit)      print "speedlimit=${kv#*=}" ;;
                 map_ports)            print "ports=${kv#*=}" ;;
                 map_keyframe_ms)      print "keyframe_ms=${kv#*=}" ;;
+                map_max_fps)          print "max_fps=${kv#*=}" ;;
+                map_view_anim_ms)     print "view_anim_ms=${kv#*=}" ;;
+                map_view_adjacent)    print "view_adjacent=${kv#*=}" ;;
                 zoom_*)               print "$kv" ;;
             esac
         done >> "$ALT_CONF_STAGE"
@@ -1812,6 +1904,58 @@ else
         cp -p "$PHONE_DST" "$bk" && rm -f "$PHONE_DST" && print "remove phone:      $PHONE_DST -> $bk" && note "remove $PHONE_DST backup=$bk"
     fi
     [[ $PHONE_ON -eq 1 ]] && print "carplay phone:     recents and mute OFF (they need the CarPlay map: carplay_map=1 or enable_carplay_altscreen.txt)"
+fi
+# Two fingers for CarPlay on the MMI screen (decided in the preflight). The
+# dio_manager wrapper preloads multitouch.so next to altscreen.so whenever it
+# is there and cluster/multitouch_off is not.
+MT_DST="$CLUSTER_DIR/multitouch.so"
+if [[ $MT_ON -eq 1 ]]; then
+    install_file "$MT_SRC" "$MT_DST"
+    chmod 755 "$MT_DST" 2>/dev/null
+    print "multitouch:        ON (two fingers for CarPlay on the MMI screen, multitouch.so in dio_manager; active after the next MMI start)"
+    [[ -f "$CLUSTER_DIR/multitouch_off" ]] && print "multitouch:        WARN $CLUSTER_DIR/multitouch_off exists, the hook is not loaded until it is deleted"
+else
+    if [[ -f "$MT_DST" ]]; then
+        bk="$BACKUP_DIR/multitouch.so.backup.$(ts)"
+        cp -p "$MT_DST" "$bk" && rm -f "$MT_DST" && print "remove multitouch: $MT_DST -> $bk" && note "remove $MT_DST backup=$bk"
+    fi
+    if [[ -n "$MT_WHY" ]]; then
+        print "multitouch:        OFF ($MT_WHY)"
+    elif [[ "${SET_carplay_multitouch:-}" == 0 ]]; then
+        print "multitouch:        OFF (carplay_multitouch=0 in settings.txt)"
+    elif [[ "$OEM" == "AU" && $ALTSCREEN -eq 1 ]]; then
+        print "multitouch:        OFF (on by default on Audi software P2711 and P2873; carplay_multitouch=1 in settings.txt asks for it)"
+    fi
+fi
+# Wired CarPlay (decided in the preflight). The dio_manager wrapper preloads
+# carplay_wired.so as the last hook whenever it is there and
+# cluster/carplay_wired_off is not; cluster/carplay_wired_active makes it
+# bridge instead of measure.
+WIRED_DST="$CLUSTER_DIR/carplay_wired.so"
+WIRED_ACTIVE="$CLUSTER_DIR/carplay_wired_active"
+if [[ "$WIRED_ON" != 0 ]]; then
+    install_file "$WIRED_SRC" "$WIRED_DST"
+    chmod 755 "$WIRED_DST" 2>/dev/null
+    if [[ "$WIRED_ON" == 1 ]]; then
+        [[ -f "$WIRED_ACTIVE" ]] || { : > "$WIRED_ACTIVE" && note "add $WIRED_ACTIVE"; }
+        print "carplay wired:     ON (turns, recents, favourites, mute and EV routing by cable too; carplay_wired.so in dio_manager, active after the next MMI start; carplay_wired=0 in settings.txt turns it off)"
+    else
+        [[ -f "$WIRED_ACTIVE" ]] && rm -f "$WIRED_ACTIVE" && note "remove $WIRED_ACTIVE"
+        print "carplay wired:     MEASURE (carplay_wired=2: reads wired iAP2 along and logs, changes nothing; carplay_wired.so in dio_manager, active after the next MMI start)"
+    fi
+    print "carplay wired:     logs /tmp/carplay_wired.log and carplay-wired.log in the ModKit log folder; off over SSH: touch $CLUSTER_DIR/carplay_wired_off"
+    [[ -f "$CLUSTER_DIR/carplay_wired_off" ]] && print "carplay wired:     WARN $CLUSTER_DIR/carplay_wired_off exists, the hook is not loaded until it is deleted"
+else
+    if [[ -f "$WIRED_DST" ]]; then
+        bk="$BACKUP_DIR/carplay_wired.so.backup.$(ts)"
+        cp -p "$WIRED_DST" "$bk" && rm -f "$WIRED_DST" && print "remove wired:      $WIRED_DST -> $bk" && note "remove $WIRED_DST backup=$bk"
+    fi
+    [[ -f "$WIRED_ACTIVE" ]] && rm -f "$WIRED_ACTIVE" && note "remove $WIRED_ACTIVE"
+    if [[ -n "$WIRED_WHY" ]]; then
+        print "carplay wired:     OFF ($WIRED_WHY)"
+    elif [[ "$OEM" == "AU" && ( "$SOFTWARE_VERSION" == 2711 || "$SOFTWARE_VERSION" == 2873 ) && $ALTSCREEN -eq 1 ]]; then
+        print "carplay wired:     OFF (carplay_wired=0: no turns, recents, favourites or mute by cable)"
+    fi
 fi
 # The phone's logs (carplay-phone.log in the ModKit log folder from the JAR,
 # /tmp/carplay_phone.log from carplay_phone.so): only while this marker is

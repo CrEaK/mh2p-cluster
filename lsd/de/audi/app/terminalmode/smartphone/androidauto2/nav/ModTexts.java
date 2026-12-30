@@ -42,6 +42,8 @@ package de.audi.app.terminalmode.smartphone.androidauto2.nav;
  * Audi", "Map: Audi" and "No Audi Hint" under "Turn Hints" (2026-12-09).
  * Letters outside ASCII
  * are written as unicode escapes, so the source's encoding does not matter.
+ * The Chinese column is fantao888's (issue 23): simplified characters, also
+ * for a code of Taiwan or Hong Kong.
  *
  * Java 1.4 source level. Never throws. No class of the HMI is used here.
  */
@@ -59,24 +61,27 @@ public final class ModTexts {
     public static final String BOX_TABS = "turn_box_tabs";
     public static final String BOX_ALL = "turn_box_all";
     public static final String BOX_BOTH = "turn_box_both";
+    /** The heading above the distances the turn animation starts from (ModSettings.distances()). */
+    public static final String DISTANCE_HEADING = "turn_animation_from";
     /* the other rows go by their key in ModSettings */
 
     /* the first part of Audi's language code, per column of TABLE (column 0 is the key) */
-    private static final String[] LANGUAGES = { "en", "de" };
+    private static final String[] LANGUAGES = { "en", "de", "zh" };
 
     private static final String[][] TABLE = {
-        { MENU, "Smartphone Cockpit", "Smartphone Cockpit" },
-        { MAP, "Smartphone Map", "Smartphone-Karte" },
-        { ModSettings.TURN_BOX, "Turn Box", "Abbiegehinweis" },
-        { BOX_ON_MAP, "Turn Box on Map", "Hinweis auf Karte" },
-        { BOX_HEADING, "Route Info on Map", "Routeninfos auf Karte" },
-        { BOX_OFF, "Audi Hint Off Everywhere", "Audi-Hinweis \u00fcberall aus" },
-        { BOX_TABS, "Phone Only", "Nur Handy" },
-        { BOX_ALL, "Audi Only", "Nur Audi" },
-        { BOX_BOTH, "Phone and Audi", "Handy und Audi" },
-        { ModSettings.FLAG, "Destination Flag", "Zielflagge" },
-        { ModSettings.ANIMATION, "Turn Animation", "Abbiege-Animation" },
-        { ModSettings.AUTO_CAMERA, "Auto Park Camera", "Parkkamera auto" },
+        { MENU, "Smartphone Cockpit", "Smartphone Cockpit", "\u667a\u80fd\u624b\u673a\u5ea7\u8231" },
+        { MAP, "Smartphone Map", "Smartphone-Karte", "\u667a\u80fd\u624b\u673a\u5730\u56fe" },
+        { ModSettings.TURN_BOX, "Turn Box", "Abbiegehinweis", "\u8f6c\u5411\u63d0\u793a\u6846" },
+        { BOX_ON_MAP, "Turn Box on Map", "Hinweis auf Karte", "\u5730\u56fe\u663e\u793a\u63d0\u793a\u6846" },
+        { BOX_HEADING, "Route Info on Map", "Routeninfos auf Karte", "\u5730\u56fe\u8def\u7ebf\u4fe1\u606f" },
+        { BOX_OFF, "Audi Hint Off Everywhere", "Audi-Hinweis \u00fcberall aus", "\u5168\u90e8\u5173\u95ed\u5965\u8fea\u63d0\u793a" },
+        { BOX_TABS, "Phone Only", "Nur Handy", "\u4ec5\u624b\u673a" },
+        { BOX_ALL, "Audi Only", "Nur Audi", "\u4ec5\u5965\u8fea" },
+        { BOX_BOTH, "Phone and Audi", "Handy und Audi", "\u624b\u673a\u548c\u5965\u8fea" },
+        { ModSettings.FLAG, "Destination Flag", "Zielflagge", "\u76ee\u7684\u5730\u65d7\u5e1c" },
+        { ModSettings.ANIMATION, "Turn Animation", "Abbiege-Animation", "\u8f6c\u5f2f\u52a8\u753b" },
+        { DISTANCE_HEADING, "Turn Animation From", "Abbiege-Animation ab", "\u8f6c\u5f2f\u52a8\u753b\u8ddd\u79bb" },
+        { ModSettings.AUTO_CAMERA, "Auto Park Camera", "Parkkamera auto", "\u81ea\u52a8\u6cca\u8f66\u6444\u50cf\u5934" },
     };
 
     private ModTexts() {
@@ -103,6 +108,11 @@ public final class ModTexts {
         } catch (Throwable t) {
         }
         return key;
+    }
+
+    /** A distance row of the menu: "300 m". */
+    public static String metres(int m, String hmiCode) {
+        return m + ("zh".equals(language(hmiCode)) ? " \u7c73" : " m");
     }
 
     /** The name of the language the texts come in for this code: "en" unless the mod has the language. */

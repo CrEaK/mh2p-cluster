@@ -10,13 +10,14 @@ eigene Gefahr.**
 - **MMI-Softwareversion prüfen:** im MMI unter *Einstellungen → Systeminformationen → Version*
   (oder ähnlich). Dort muss `MH2p_…_P2711` oder `MH2p_…_P2873` stehen. Bei anderen Versionen
   bitte erst melden. CarPlay läuft dort zwar weiter, aber im Cockpit kommt nichts an.
-- **CarPlay** funktioniert schon, kabellos oder per Kabel. Die Cockpit-Karte geht mit beidem.
+- **CarPlay** funktioniert schon, kabellos oder per Kabel. Der Mod geht mit beidem.
 - **SD-Karte** (oder USB-Stick, falls dein Auto ModKit-Updates vom Stick annimmt), FAT32
   formatiert.
 - **Liegt bei:** LawPauls Mod *NavCompassIgnore* (Ordner `Mods/NavCompassIgnore`,
   https://github.com/LawPaul/MH2p_NavCompassIgnore). Ohne ihn schaltet das Cockpit auf den
   Kompass, sobald in CarPlay eine Navigation startet, dann ist keine Karte zu sehen. Wer ihn
-  schon hat, bekommt ihn einfach noch einmal installiert.
+  schon hat, bekommt ihn durch den Stand auf der Karte ersetzt, der dem MMI das Ende von Siri
+  nicht mehr verschweigt.
 
 ## Installieren
 
@@ -51,10 +52,10 @@ sich geändert hat. Deine eigene `settings.txt` bleibt, wie sie ist.
   Sekunden erscheint die CarPlay-Karte.
 - Lenkrad-Rädchen zoomt die Karte (Google Maps und Apple Karten; Waze reagiert nicht darauf).
   Beide Cockpit-Ansichten (große Karte / große Tachos) gehen.
-- Der Zoom wird gemerkt: Nach einem Neuverbinden oder MMI-Neustart zoomt die Karte ein paar
-  Sekunden nach dem Erscheinen wieder dorthin, wo du sie gelassen hast. Die große Karte und
-  die Karte zwischen den großen Tachos merken sich je einen eigenen Zoom; nach einem Wechsel
-  der Ansicht zoomt die Karte in ein paar Sekunden auf den Wert dieser Ansicht.
+- Nach dem Verbinden startet die Karte mit dem Zoom des iPhones, und beide Ansichten teilen
+  sich den Zoom, den du einstellst (neu in Beta 8). Bis Beta 7 hat sich der Mod den Zoom
+  gemerkt und nachgestellt, das lag oft daneben. Mit `zoom_restore=1` in der `settings.txt`
+  bekommst du das zurück, mit einem eigenen Zoom für jede Ansicht.
 - Die Cockpit-Layouts *Classic*, *Dynamic* und *Performance* (S- und RS-Modelle) werden
   automatisch erkannt; etwa eine Sekunde nach einem Layoutwechsel passt die Karte dazu.
 - Die Cockpit-Karte wechselt zusammen mit CarPlay auf dem MMI zwischen Tag und Nacht.
@@ -84,7 +85,7 @@ Im Cockpit-Menü *Navigation* steht an zweiter Stelle, unter „Karte“, die Ze
 Cockpit**. Sie ist immer da, auch ohne Handy, und öffnet eine Liste mit allem, was der Mod
 während der Fahrt schalten kann. In Beta 6 waren das zwei Zeilen mit Häkchen im Navi-Menü
 selbst (*Smartphone Map* und *Turn Box on Map*). Bei deutschem MMI sind die Zeilen deutsch,
-sonst englisch. Was nicht installiert ist, hat keine Zeile.
+bei chinesischem chinesisch (neu in Beta 8), sonst englisch. Was nicht installiert ist, hat keine Zeile.
 
 | Zeile | Was sie macht |
 |---|---|
@@ -92,6 +93,7 @@ sonst englisch. Was nicht installiert ist, hat keine Zeile.
 | **Routeninfos auf Karte** | Wer die nächste Abbiegung zeigt, einer der vier Punkte unten. |
 | **Zielflagge** | Audis Bild mit der Flagge kurz vor dem Ziel; gilt ab der nächsten Ankunft. |
 | **Abbiege-Animation** | Die Kreuzung mit dem Pfeil kurz vor einer Abbiegung. |
+| **Abbiege-Animation ab** (neu in Beta 8) | Der kleinste Abstand, ab dem sie kommt: 300, 500, 800 oder 1000 m. Bei höherem Tempo kommt sie früher. |
 | **Parkkamera auto** | Die Kamera öffnet sich von selbst, wenn die Parksensoren beim langsamen Fahren kommen (CarPlay). Aus, bis du sie einschaltest. |
 
 Die vier Punkte unter **Routeninfos auf Karte**:
@@ -148,8 +150,6 @@ CarPlay weitgehend wie mit einem Bluetooth-Telefon:
 
 Was es nicht kann:
 
-- Per Kabel zeigt das Cockpit keine Anrufliste und keine Favoriten (Anrufe, Empfang und
-  Telefonsymbol gehen). Stumm per Kabel ist noch nicht ausprobiert.
 - Keine Kontaktbilder. Kein Halten und Makeln (CarPlay bietet beides im Cockpit nicht an). Ein
   zweiter eingehender Anruf während eines Gesprächs erscheint nicht im Cockpit.
 - iOS gibt einem Auto höchstens 12 letzte Anrufe und lässt Anrufe anderer Apps weg (zum
@@ -205,9 +205,11 @@ Wer das ändern will:
   Auto mit P2873).
 - Die Flagge kommt, sobald das Ziel das Nächste auf der Route ist. Liegt die letzte Abbiegung
   kurz vor dem Ziel, steht sie nur ein paar Sekunden.
-- Mit CarPlay brauchen Kasten, Pfeil im Head-up-Display und Abbiege-Animation kabelloses
-  CarPlay. Per Kabel gehen Cockpit-Karte und Anrufe, aber CarPlay gibt dem Mod keine
-  Abbiegungen.
+- **CarPlay per Kabel** (neu in Beta 8): Kasten, Abbiege-Animation, Anrufliste, Favoriten und
+  Stumm gehen jetzt auch per Kabel, bisher in einem A6 C8 mit P2711 gefahren. Startet CarPlay
+  per Kabel nicht, steck das Kabel noch einmal an. Passiert das öfter, trag `carplay_wired=0`
+  in die `settings.txt` ein und melde es bitte: Dann gehen per Kabel wie bisher nur
+  Cockpit-Karte und Anrufe.
 - Solange die nächste Abbiegung 20 km oder weiter weg ist, steht die Entfernung in ganzen
   Kilometern da (neu in Beta 6; bis Beta 5 stand der Pfeil dort ohne Zahl).
 - Auf anderen Softwareversionen ist das alles aus. `hud_navigation=1` zeigt dort nur den
@@ -220,10 +222,20 @@ Wer das ändern will:
 | `carplay_phone=0` | Aus: Bei CarPlay zeigt der Telefon-Reiter wieder Audis Hinweis, Audis Telefon läuft unverändert. |
 | `carplay_phone_log=1` | Schreibt `carplay-phone.log` für eine Fehlermeldung (nur Anzahlen und Längen, keine Namen oder Nummern). |
 
+### Zwei Finger auf dem MMI-Bildschirm (neu in Beta 8)
+
+| Zeile in `settings.txt` | Was sie macht |
+|---|---|
+| `carplay_multitouch=0` | Aus: CarPlay bekommt wie ab Werk nur einen Finger. Ohne die Zeile gehen auf P2711 und P2873 Zoomen, Drehen und Kippen mit zwei Fingern in den Karten-Apps (ab iOS 26). |
+
+Reagiert CarPlay nicht mehr wie gewohnt auf Berührungen, setz `carplay_multitouch=0`, steck die
+Karte noch einmal ein und gib bitte Bescheid. Getestet in einem A6 C8 mit P2711 und einem S6 C8
+mit P2873.
+
 ### Abbiege-Animation (neu in Beta 6)
 
 Ohne Einstellung an, wo der Kasten oder der Pfeil im Head-up-Display an ist (Software `P2711`
-und `P2873`). Ab 300 m vor einer Abbiegung zeigt Audis Kasten die Kreuzung mit Pfeil, „in
+und `P2873`). Ab mindestens 300 m vor einer Abbiegung zeigt Audis Kasten die Kreuzung mit Pfeil, „in
 150 m“ und einem Balken, der zur Abbiegung hin leer wird, ähnlich wie bei Audis eigener
 Navigation; dazwischen ist der Kasten wie gewohnt Audis. Bei Autos mit Head-up-Display steht die
 Kreuzung auch dort. Dafür muss Audis eigene Navigation im Gerät sein, sonst bleibt die Animation
@@ -232,7 +244,11 @@ aus.
 | Zeile in `settings.txt` | Was sie macht |
 |---|---|
 | `turn_animation=0` | Keine Animation, Kasten und Pfeil wie vorher. |
-| `turn_animation=500` | Ab 500 m vor der Abbiegung (jede Zahl von 20 bis 5000; ohne Zeile 300). |
+| `turn_animation=500` | Ab mindestens 500 m vor der Abbiegung (jede Zahl von 20 bis 5000; ohne Zeile 300). |
+
+Neu in Beta 8: Bei höherem Tempo kommt die Animation früher, etwa 22 s vor der Abbiegung (610 m
+bei 100 km/h, höchstens 1500 m), vor Ausfahrten und Gabelungen ab 96 km/h schon ab 2,1 km.
+*Abbiege-Animation ab* im Cockpit-Menü ändert den kleinsten Abstand während der Fahrt.
 
 Getestet in einem A6 C8 und einem Q8 mit P2711 (Kasten) und einem S6 C8 mit P2873
 (Head-up-Display).
@@ -255,7 +271,8 @@ bleiben unberührt.
 **Rückansicht im Rückwärtsgang** (neu in Beta 7): Ist die automatische Kamera an
 (`park_auto_camera=1` oder *Parkkamera auto* im Cockpit-Menü) und zeigt die Kamera die
 Frontansicht, wird beim Einlegen des Rückwärtsgangs einmal Audis eigener Knopf für die
-Rückansicht gedrückt. Schaltest du im Rückwärtsgang zurück auf vorne, bleibt das so. Warntöne und
+Rückansicht gedrückt. Schaltest du im Rückwärtsgang zurück auf vorne, bleibt das so. Nimmst
+du den Rückwärtsgang heraus, kommt die Frontansicht von selbst zurück (neu in Beta 8). Warntöne und
 Sensor-Popup bleiben wie gehabt.
 
 Getestet in einem A6 C8 mit P2711. Die Rückansicht zusammen mit *Parkkamera auto* ist bisher nur
@@ -270,6 +287,8 @@ am Rechner geprüft.
 - **Bild anpassen:** Verdeckt das Cockpit deines Modells einen Teil der Karten-Anzeigen des
   iPhones, dann `map_area_large` und `map_area_small` setzen (links, oben, Breite, Höhe), wie
   in der Datei beschrieben.
+- **Bilder pro Sekunde** (neu in Beta 8): Das iPhone wird um bis zu 60 statt 30 gebeten. Ruckelt
+  eine Karte oder wird das MMI langsam, bringt `map_max_fps=30` den alten Wert zurück.
 - **Bild endet zu früh:** `cockpit_size=1920x722`. Beim Audi Q3 setzt der Installer das von
   selbst, dort braucht es keine Zeile.
 
@@ -308,8 +327,8 @@ CarPlay läuft: bitte Bescheid geben, wie lange es gedauert hat.
   (nicht, wenn er schon vorher drauf war).
 
 Kostenlos, nicht für den Verkauf (CC BY-NC-SA 4.0 bzw. GPL-3.0). NavCompassIgnore und das
-MH2p SD ModKit sind von LawPaul (https://github.com/LawPaul), CC BY-NC-SA 4.0, unverändert
-beigelegt.
+MH2p SD ModKit sind von LawPaul (https://github.com/LawPaul), CC BY-NC-SA 4.0. Das ModKit liegt
+unverändert bei, in NavCompassIgnore sind zwei Klassen geändert (Siri).
 
 - Download (neueste Version): https://github.com/CrEaK/mh2p-cluster/releases
 - Fehler und Fragen: https://github.com/CrEaK/mh2p-cluster/issues

@@ -69,6 +69,10 @@
 #   0 = off
 #   1 = from 300 m before the turn
 #   a number from 20 to 5000 = from that many metres
+# That is the least distance; the cockpit menu can set 300, 500, 800 or 1000 m
+# instead. A faster car gets the animation earlier, about 22 s before the turn
+# (100 km/h: 610 m, at most 1500 m), and before exits and forks from 96 km/h
+# on already at 2.1 km.
 #turn_animation=1
 
 # Box, head-up display and flag put a small hook into Audi's navigation
@@ -111,10 +115,12 @@
 # you engage reverse gear. With this line Audi's rear view button in the
 # camera view is pressed once for you each time you engage reverse gear while
 # the camera shows the front view; the parking control unit decides. If you
-# switch back to the front view in reverse gear, it stays. Without the line
+# switch back to the front view in reverse gear, it stays. When reverse gear
+# goes out while the camera shows the rear view, the front view button is
+# pressed once in the same way (also in N and P). Without the line
 # (and without the automatic camera) the log (PARK: reverse lines) still says
 # what it would have done.
-#   1 = rear view in reverse gear
+#   1 = rear view in reverse gear, front view after it
 #   0 = as the car does it (default)
 #park_reverse_view=1
 
@@ -151,6 +157,24 @@
 #   1 = CarPlay calls in the cockpit
 #   0 = Audi's behaviour: the phone tab shows Audi's note while CarPlay runs
 #carplay_phone=1
+
+# Two fingers for CarPlay on the MMI screen: zoom, rotate and tilt in the map
+# apps (CarPlay knows these gestures from iOS 26). Needs the CarPlay map. On
+# without this line on software P2711 and P2873; elsewhere on Audi 1 asks
+# for it.
+#   1 = two fingers
+#   0 = Audi's behaviour: CarPlay gets one finger
+#carplay_multitouch=1
+
+# Wired CarPlay with what wireless CarPlay has: the next turn in Audi's box
+# and on the head-up display, the turn animation, the iPhone's recents and
+# favourites in the cockpit, mute, EV routing. Software P2711 and P2873 with
+# the CarPlay map only, and on there without this line. New in beta 8: if
+# CarPlay does not start by cable, set 0 and please report it.
+#   1 = by cable the same as wireless
+#   0 = Audi's behaviour by cable: map and calls only
+#   2 = for tests: only reads along and writes carplay-wired.log
+#carplay_wired=1
 
 
 # The "Smartphone Cockpit" menu in the car. The cockpit's navigation menu has
@@ -227,6 +251,21 @@
 #   larger  = less data, a damaged picture stays longer
 #map_keyframe_ms=3000
 
+# The most pictures a second the iPhone is asked for (15 to 60). With 60 the
+# map apps send more pictures than with 30 and at a steadier pace (measured on
+# an A6 C8: Apple Maps 39 instead of 20, Google Maps 30 instead of 17).
+#   30 = as up to beta 7, if the map stutters or the MMI gets slow with 60
+#map_max_fps=60
+
+# How the iPhone moves its map when the cockpit switches between the large
+# map and the view with the large gauges (issue #38).
+#   map_view_anim_ms:  0 = no animation time is sent (default); 1 to 1000 =
+#                      the iPhone gets this many ms (with 250 it blurs the map)
+#   map_view_adjacent: 1 = while the large gauges show, tell the iPhone that
+#                      the large map lies around them, as Audi's own CarPlay
+#                      does on MHI3 (trial); 0 = off (default)
+#map_view_anim_ms=0
+#map_view_adjacent=0
 
 # ---------------------------------------------------------------------------
 # Zoom with the steering-wheel roller (CarPlay)
@@ -238,9 +277,13 @@
 #zoom_invert=1
 
 # Remember the zoom when the car is switched off.
-#   1 = the zoom of the last drive comes back after connecting
-#   0 = every connection starts at the iPhone's own zoom
-#zoom_restore=1
+#   0 = every connection starts at the iPhone's own zoom, and both cockpit
+#       views share the zoom you set (default since beta 8)
+#   1 = the zoom of the last drive comes back after connecting, and each
+#       view can keep its own. The iPhone never reports its zoom, so the mod
+#       counts roller steps, and the remembered zoom can be off.
+# The three settings below need zoom_restore=1.
+#zoom_restore=0
 
 # The largest number of roller steps that is remembered (1 to 30).
 #zoom_max=10

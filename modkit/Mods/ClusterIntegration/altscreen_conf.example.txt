@@ -39,8 +39,9 @@
 # way round.
 #zoom_invert=1
 #
-# Remember the zoom across restarts (1/0) and the largest step count kept.
-#zoom_restore=1
+# Remember the zoom across restarts (1/0, off by default) and the largest step
+# count kept. zoom_max, zoom_per_view and zoom_step_ms need zoom_restore=1.
+#zoom_restore=0
 #zoom_max=10
 #
 # One zoom per cockpit view, large map and big gauges (1), or one for both (0).
@@ -69,3 +70,15 @@
 # A full picture (keyframe) is requested this often, in milliseconds
 # (1000..60000). A damaged picture heals within that time.
 #keyframe_ms=3000
+#
+# The most pictures a second the iPhone is asked for (15..60); 30 is the value
+# up to beta 7.
+#max_fps=60
+#
+# View change between the large map and the large gauges (issue #38):
+# view_anim_ms (0..1000, default 0; with 250 the iPhone blurs its map over) is
+# sent to the iPhone as the animation time; view_adjacent=1 names the large map as the adjacent
+# view while the large gauges show, as Audi's own CarPlay does on MHI3
+# (default 0 = always an empty list).
+#view_anim_ms=0
+#view_adjacent=1

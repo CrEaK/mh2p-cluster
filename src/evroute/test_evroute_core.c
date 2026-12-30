@@ -197,6 +197,12 @@ static void test_live(void) {
     snprintf(bad, sizeof bad, "%s", SAMPLE);
     u = strstr(bad, "speed_cons_unit=15"); memcpy(u + 16, "4\n", 2);   /* "mode" 4, as on 2026-12-07 */
     CHECK(ev_live_parse(bad, &lv) == 1 && lv.has_cons);
+    /* a car set to km reports unit 0 and the same km value (e-tron P2711, 2026-12-23) */
+    snprintf(bad, sizeof bad, "%s", SAMPLE);
+    u = strstr(bad, "range_total.currentRangeUnit=1"); u[29] = '0';
+    CHECK(ev_live_parse(bad, &lv) == 1 && lv.has_range && lv.range_km == 327 && lv.has_soc);
+    u[29] = '2';   /* percent: not a distance */
+    CHECK(ev_live_parse(bad, &lv) == 1 && !lv.has_range && lv.has_soc);
     snprintf(bad, sizeof bad, "%s", SAMPLE);
     *strstr(bad, "end=1") = 'x';
     CHECK(ev_live_parse(bad, &lv) == 0);

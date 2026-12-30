@@ -11,6 +11,7 @@ import de.audi.app.terminalmode.smartphone.androidauto2.nav.CarPlayMapSetting;
 import de.audi.app.terminalmode.smartphone.androidauto2.nav.HudTurnFeed;
 import de.audi.app.terminalmode.smartphone.androidauto2.nav.ModSettings;
 import de.audi.app.terminalmode.smartphone.androidauto2.nav.ModTexts;
+import de.audi.app.terminalmode.smartphone.androidauto2.nav.TurnAnimation;
 import de.audi.app.terminalmode.smartphone.androidauto2.nav.TurnBoxSetting;
 import de.audi.atip.base.IFrameworkAccess;
 import de.audi.atip.hmi.model.ChoiceModel;
@@ -98,7 +99,7 @@ import de.eso.widgets.guide.IWidgetFactoryGuide;
  * row's widget id; -1 for a checkbox row) and "back" all work, without a
  * phone as well.
  * The texts of both menus come from ModTexts, in the MMI's language where
- * the mod has it (English and German), asked for when a screen is built.
+ * the mod has it (English, German and Chinese), asked for when a screen is built.
  * The box is one choice of four there (three in menue4, the fourth since menue8): a heading and the radio
  * rows off / only in the other tabs / everywhere, on a model of their own
  * (index 35) that shows TurnBoxSetting.mode(); the checkbox "Turn Box on Map"
@@ -107,7 +108,11 @@ import de.eso.widgets.guide.IWidgetFactoryGuide;
  * above, and one row per key of SETTING_KEYS on a model of its own (index 36
  * and up), kept by ModSettings. A row is built only for
  * what is installed on the car (ModSettings.rowShown), looked at when the
- * screen is built, once per start of the MMI.
+ * screen is built, once per start of the MMI. Below "Turn Animation" follows
+ * the distance it starts from: a heading and four radio rows on one more
+ * model (after those of SETTING_KEYS), kept by ModSettings.distance (after
+ * fantao888's version, issue 23). With a distance from settings.txt that is
+ * none of the four, no row is chosen.
  *
  * Java 1.4 source level.
  */
@@ -163,6 +168,10 @@ public final class CarPlayMapMenu {
     private static String lastLanguage = "";
     private static final int SETTING_FIRST_INDEX = BOX_MODE_INDEX + 1;
     private static final int SETTING_FIRST_ID = BOX_MODE_ID + 1;
+    /* the distance the turn animation starts from: radio rows, row i has the widget id DISTANCE_WIDGET + i */
+    private static final int DISTANCE_INDEX = SETTING_FIRST_INDEX + SETTING_KEYS.length;
+    private static final int DISTANCE_ID = SETTING_FIRST_ID + SETTING_KEYS.length;
+    private static final int DISTANCE_WIDGET = 621;
     private static final ChoiceModel[] settingModels = new ChoiceModel[SETTING_KEYS.length];
     private static final int SUB_UNKNOWN = 0;
     private static final int SUB_YES = 1;
@@ -302,11 +311,11 @@ public final class CarPlayMapMenu {
     static final class Bank extends CombiNaviModelBank {
         Bank() {
             super();
-            HMIModel[] grown = new HMIModel[SETTING_FIRST_INDEX + SETTING_KEYS.length];
+            HMIModel[] grown = new HMIModel[DISTANCE_INDEX + 1];
             System.arraycopy(this.models, 0, grown, 0, this.models.length);
             this.models = grown;
             int stock = this.modelIDs.length;
-            int[] ids = new int[stock + 3 + SETTING_KEYS.length];
+            int[] ids = new int[stock + 4 + SETTING_KEYS.length];
             System.arraycopy(this.modelIDs, 0, ids, 0, stock);
             ids[stock] = MODEL_ID;
             ids[stock + 1] = BOX_MODEL_ID;
@@ -314,6 +323,7 @@ public final class CarPlayMapMenu {
             for (int i = 0; i < SETTING_KEYS.length; ++i) {
                 ids[stock + 3 + i] = SETTING_FIRST_ID + i;
             }
+            ids[stock + 3 + SETTING_KEYS.length] = DISTANCE_ID;
             this.modelIDs = ids;
         }
 
@@ -397,7 +407,46 @@ public final class CarPlayMapMenu {
             boxModeModel = m;
         }
 
+        /* The model of the submenu's four radio rows for the animation's distance (ModSettings.distance). */
+        private void createDistance(int modelIdx) {
+            if (this.models[modelIdx] != null) {
+                return;
+            }
+            final int[] metres = ModSettings.distances();
+            final ChoiceModel m = new ChoiceModel(DISTANCE_ID);
+            m.setChoiceListener(new DefaultChoiceListener() {
+                public void itemSelected(int id, int itemID, int col, int terminalID) {
+                    try {
+                        int row = itemID - DISTANCE_WIDGET;
+                        if (row < 0 || row >= metres.length) {
+                            CarPlayMapSetting.log("Turn Animation From: a row the menu does not have was chosen (item " + itemID + ")");
+                            return;
+                        }
+                        m.setValue(itemID);
+                        String what = "Turn Animation From: menu set " + metres[row] + " m" + ModSettings.setDistance(metres[row]);
+                        CarPlayMapSetting.log("Smartphone Cockpit menu: " + what);
+                        HudTurnFeed.settingChanged(what);
+                    } catch (Throwable t) {
+                        CarPlayMapSetting.log("Turn Animation From: choosing failed: " + t);
+                    }
+                }
+            });
+            int now = TurnAnimation.menuDistance();
+            int chosen = 0;     /* no row: a distance from settings.txt that is none of the four */
+            for (int i = 0; i < metres.length; ++i) {
+                if (metres[i] == now) {
+                    chosen = DISTANCE_WIDGET + i;
+                }
+            }
+            m.setValue(chosen);
+            this.models[modelIdx] = m;
+        }
+
         protected synchronized void createModel(int modelIdx) {
+            if (modelIdx == DISTANCE_INDEX) {
+                createDistance(modelIdx);
+                return;
+            }
             if (modelIdx == BOX_INDEX) {
                 createBoxModel(modelIdx);
                 return;
@@ -853,18 +902,7 @@ public final class CarPlayMapMenu {
             for (int i = 0; i < BOX_MODE_ORDER.length; ++i) {
                 int mode = BOX_MODE_ORDER[i];
                 try {
-                    ILabelGuide label = widgetFactory.createLabel();
-                    label.setText(text(BOX_MODE_TEXTS[mode]));
-                    IRadioButtonGuide radio = widgetFactory.createRadioButton();
-                    radio.setModelID(BOX_MODE_ID);
-                    radio.setWidgetId(BOX_MODE_WIDGET + mode);
-                    IRadioButtonMenuItemConfigGuide config = widgetFactory.createRadioButtonMenuItemConfig();
-                    config.add(label);
-                    config.add(radio);
-                    IMenuItemGuide item = widgetFactory.createMenuItem(config);
-                    item.setModelID(BOX_MODE_ID);
-                    item.setWidgetId(BOX_MODE_WIDGET + mode);
-                    menu.add(item);
+                    menu.add(radioRow(widgetFactory, BOX_MODE_ID, BOX_MODE_WIDGET + mode, text(BOX_MODE_TEXTS[mode])));
                     ++rows;
                 } catch (Throwable t) {
                     left = left + " [" + ModTexts.english(BOX_MODE_TEXTS[mode]) + ": " + t + "]";
@@ -888,6 +926,29 @@ public final class CarPlayMapMenu {
                 ++rows;
             } catch (Throwable t) {
                 left = left + " [" + ModTexts.english(SETTING_KEYS[i]) + ": " + t + "]";
+            }
+            if (ModSettings.ANIMATION.equals(SETTING_KEYS[i])) {
+                /* from how far before the turn: a line, a heading that the cursor skips, four radio rows, a line */
+                try {
+                    menu.add(lineRow(widgetFactory));
+                    menu.add(headingRow(widgetFactory, text(ModTexts.DISTANCE_HEADING)));
+                } catch (Throwable t) {
+                    left = left + " [heading " + ModTexts.english(ModTexts.DISTANCE_HEADING) + ": " + t + "]";
+                }
+                int[] metres = ModSettings.distances();
+                for (int j = 0; j < metres.length; ++j) {
+                    try {
+                        menu.add(radioRow(widgetFactory, DISTANCE_ID, DISTANCE_WIDGET + j, ModTexts.metres(metres[j], language())));
+                        ++rows;
+                    } catch (Throwable t) {
+                        left = left + " [" + metres[j] + " m: " + t + "]";
+                    }
+                }
+                try {
+                    menu.add(lineRow(widgetFactory));
+                } catch (Throwable t) {
+                    left = left + " [line: " + t + "]";
+                }
             }
         }
         if (not.length() > 0) {
@@ -930,6 +991,22 @@ public final class CarPlayMapMenu {
         IMenuItemGuide heading = widgetFactory.createMenuItem(config);
         heading.setSkippedByCursor(true);
         return heading;
+    }
+
+    /* A row with a radio button: chosen while the model's value is its widget id. */
+    private static IMenuItemGuide radioRow(IWidgetFactoryGuide widgetFactory, int modelID, int widgetID, String text) {
+        ILabelGuide label = widgetFactory.createLabel();
+        label.setText(text);
+        IRadioButtonGuide radio = widgetFactory.createRadioButton();
+        radio.setModelID(modelID);
+        radio.setWidgetId(widgetID);
+        IRadioButtonMenuItemConfigGuide config = widgetFactory.createRadioButtonMenuItemConfig();
+        config.add(label);
+        config.add(radio);
+        IMenuItemGuide item = widgetFactory.createMenuItem(config);
+        item.setModelID(modelID);
+        item.setWidgetId(widgetID);
+        return item;
     }
 
     /* A row with a checkbox on a ChoiceModel (1 = checked); with the icon it is built like the rows of the menu above. */

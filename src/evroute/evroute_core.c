@@ -237,8 +237,9 @@ int ev_live_parse(const char *text, ev_live_t *lv) {
         kv_is(text, "residual_energy.state", 1) && d > 0 && d < 200) {
         lv->energy_kwh = d; lv->has_energy = 1;
     }
-    if (kv_num(text, "range_total.currentRangeValue", &d) && kv_is(text, "range_total.currentRangeUnit", 1) &&
-        kv_is(text, "range_total.state", 1) && d >= 0 && d < 2000) {
+    /* currentRangeUnit is the unit the cockpit shows (0 km, 1 miles), the value is km for both. */
+    if (kv_num(text, "range_total.currentRangeValue", &d) && kv_num(text, "range_total.currentRangeUnit", &s) &&
+        (s == 0 || s == 1) && kv_is(text, "range_total.state", 1) && d >= 0 && d < 2000) {
         lv->range_km = d; lv->has_range = 1;
     }
     /* speed_cons_unit is not a unit: it was 15 on 2026-12-06 and 4 on 2026-12-07 with values on the

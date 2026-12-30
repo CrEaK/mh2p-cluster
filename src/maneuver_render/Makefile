@@ -12,7 +12,7 @@ SCENE_SRC = scene/scene.cpp scene/geometry.cpp scene/layout.cpp scene/lane_panel
 DEMO_SRC  = mh2p/maneuver_demo.c
 COMMON    = -O2 -Wall -Icommon -Imh2p -I.
 
-.PHONY: mac mh2p probe boxtest composetest boxastest clean
+.PHONY: mac mh2p probe boxtest composetest boxastest boxstarttest clean
 
 # ---- macOS preview -------------------------------------------------------
 MAC_OUT  = out/mac
@@ -96,6 +96,14 @@ boxastest: mh2p/box_output_as_test.c mh2p/box_as_fake.c mh2p/box_output.c mh2p/b
 	out/box_output_as_test 2>out/box_output_as_test.log
 	BOX_AS_FAKE=renamed out/box_output_as_test 2>out/box_output_as_test_renamed.log
 	BOX_AS_FAKE=annot out/box_output_as_test 2>out/box_output_as_test_annot.log
+
+# box_output.c and hud_output.c at the start: Audi's windows made at an unlucky moment (on the build machine)
+boxstarttest: mh2p/box_output_start_test.c mh2p/box_output.c mh2p/hud_output.c mh2p/box_compose.c mh2p/hud_compose.c
+	@mkdir -p out
+	cc -std=gnu99 -Wall -Wextra -DPLATFORM_MH2P -Imh2p -Icommon mh2p/box_output_start_test.c \
+	  mh2p/box_output.c mh2p/hud_output.c mh2p/box_compose.c mh2p/hud_compose.c -o out/box_output_start_test
+	@r=0; for c in gap hudgap hudfirst silent late again nohud; do \
+	  out/box_output_start_test $$c 2>out/box_output_start_test_$$c.log || r=1; done; exit $$r
 
 clean:
 	rm -rf out

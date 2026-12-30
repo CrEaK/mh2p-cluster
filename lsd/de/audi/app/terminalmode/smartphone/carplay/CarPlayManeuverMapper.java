@@ -255,7 +255,7 @@ public class CarPlayManeuverMapper {
 
             if (maneuverType >= MT_ROUNDABOUT_EXIT_1 && maneuverType <= MT_ROUNDABOUT_EXIT_19) {
                 mainElement = (drivingSide == DRIVING_SIDE_LEFT) ? ROUNDABOUT_TRS_LEFT : ROUNDABOUT_TRS_RIGHT;
-                direction = directionFromAngle16(turnAngle);
+                direction = directionFromAngle16(roundaboutExitAngle(maneuverType, turnAngle, drivingSide));
                 /* DSINavBap override is skipped for this type */
                 return new int[] { mainElement, direction };
             }
@@ -422,6 +422,26 @@ public class CarPlayManeuverMapper {
         if (dir == DIR_SLIGHT_RIGHT || dir == DIR_RIGHT || dir == DIR_SHARP_RIGHT) return DIR_RIGHT;
         if (dir == DIR_UTURN) return DIR_UTURN;
         return DIR_STRAIGHT;
+    }
+
+    /**
+     * The exit angle of a roundabout exit; when the phone sent none, the usual one for the
+     * number of the exit. Some apps (Yandex Maps) send only the number, and the hook then
+     * writes 1000: directionFromAngle16() clamps that to 180, a U-turn for every roundabout.
+     * The number alone cannot give the real angle. In our logs of roundabouts with an angle
+     * the 1st exit was mostly to the right, the 2nd straight on, the 3rd to the left and the
+     * 4th at -135 or -180 (right-hand traffic). A U-turn is left to its own type (19).
+     */
+    static int roundaboutExitAngle(int maneuverType, int turnAngle, int drivingSide) {
+        if (turnAngle >= -180 && turnAngle <= 180) return turnAngle;
+        int angle;
+        switch (maneuverType) {
+            case MT_ROUNDABOUT_EXIT_1: angle = 90; break;
+            case MT_ROUNDABOUT_EXIT_2: angle = 0; break;
+            case MT_ROUNDABOUT_EXIT_3: angle = -90; break;
+            default: angle = -135; break;
+        }
+        return (drivingSide == DRIVING_SIDE_LEFT) ? -angle : angle;
     }
 
     /**

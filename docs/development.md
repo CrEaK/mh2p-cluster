@@ -4,7 +4,7 @@
 
 ## What is built here and what is not
 
-- **Built here:** the fork's Java classes (`modkit/build_aa_jar.sh`, ECJ at Java 1.4 level against the unit's stock classes), the CarPlay map hook (`src/altscreen/build.sh`), the navigation hook and its helper (`src/navhook/build.sh`), the stand-in class (`modkit/stub/build_stub.sh`). The two native builds use luka-dev's QNX 6.5 toolchain image in Docker.
+- **Built here:** the fork's Java classes (`modkit/build_aa_jar.sh`, ECJ at Java 1.4 level against the unit's stock classes), the CarPlay map hook (`src/altscreen/build.sh`), the wired-CarPlay bridge (`src/carplay_wired/build.sh`, with its host tests and `check.sh`), the navigation hook and its helper (`src/navhook/build.sh`), the stand-in class (`modkit/stub/build_stub.sh`). The two native builds use luka-dev's QNX 6.5 toolchain image in Docker.
 - **Not built here:** the original project's programs (cluster daemon, Android Auto hook, CarPlay turn hook). They come from the release zip under `builds/`; the changes this fork needs are byte patches that are checked before and after (`modkit/patches/`).
 
 The built results are tracked under `modkit/Mods/ClusterIntegration/Update/`, so a package can be put together without a toolchain.

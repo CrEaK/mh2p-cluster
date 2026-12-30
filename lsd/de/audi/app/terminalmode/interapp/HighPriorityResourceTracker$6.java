@@ -52,7 +52,8 @@ import java.lang.reflect.Method;
  * And ParkReverseViewPolicy: it logs the camera view and the reverse gear
  * (from ICarGeneralVehicleStatesService, found by name), and with the
  * park_reverse_view switch presses Audi's rear view button once when the
- * camera still shows the front view in reverse gear.
+ * camera still shows the front view in reverse gear, and Audi's front view
+ * button once when reverse gear goes out while it shows the rear view.
  *
  * It ships in its own jar (ClusterIntegration_ParkSensors.jar), which the
  * installer adds only with carplay_park_sensors=1 on Audi P2711/P2873;
@@ -137,7 +138,11 @@ class HighPriorityResourceTracker$6 implements ServiceTrackerCustomizer {
             try {
                 reverseView = new ParkReverseViewPolicy(new ParkReverseViewPolicy.Press() {
                     public void press() {
-                        pressRearView();
+                        pressView(true);
+                    }
+
+                    public void pressFront() {
+                        pressView(false);
                     }
 
                     public void note(String msg) {
@@ -240,18 +245,25 @@ class HighPriorityResourceTracker$6 implements ServiceTrackerCustomizer {
      * (ParkingSystemDisplayComponentRevo$VpsPresetSetConsumer, items 3 and 4):
      * the current status with vpsView REARVIEW and bowl 0, the mode kept.
      */
-    private void pressRearView() {
+    private void pressView(boolean rear) {
+        String who = rear ? "reverse" : "forward";
         IParkingSystemStateResource state = stateResource;
         IParkingSystemTypeCollection.DisplayStatus d = lastStatus;
         if (state == null || d == null || !d.vpsActive) {
-            log("reverse: not pressed (no parking service or no camera)");
+            log(who + ": not pressed (no parking service or no camera)");
             return;
         }
+        if (!rear && noFrontCamera()) {
+            log("forward: not pressed (no front camera on this car)");
+            return;
+        }
+        IParkingSystemTypeCollection.VpsViews view = rear ? IParkingSystemTypeCollection.VpsViews.REARVIEW
+                : IParkingSystemTypeCollection.VpsViews.FRONTVIEW;
         IParkingSystemTypeCollection.DisplayStatus request = new IParkingSystemTypeCollection.DisplayStatus(
                 d.pdcActive, d.pdcMode, d.vpsActive, d.vpsMode, d.vpsScreen,
-                IParkingSystemTypeCollection.VpsViews.REARVIEW, 0,
+                view, 0,
                 d.plaActive, d.plaMode, d.araActive, d.araMode);
-        log("reverse: request vpsMode=" + d.vpsMode + " vpsScreen=" + d.vpsScreen + " vpsView=REARVIEW");
+        log(who + ": request vpsMode=" + d.vpsMode + " vpsScreen=" + d.vpsScreen + " vpsView=" + view);
         state.displayCtrl().accept(request);
     }
 

@@ -37,10 +37,20 @@ g=dict(old["config"]["gal_h264"]); g.update({"codecRes":1080,"mode":"fill","panY
 res("nested mirror untouched, gal_h264 = shipped + Audi defaults (1080, fill, panY 0)", new["config"]["mirror"]==old["config"]["mirror"] and new["config"]["gal_h264"]==g)
 res("dynamicThresholds untouched", new["dynamicThresholds"]==old["dynamicThresholds"])
 res("countries untouched", new["countries"]==old["countries"])
-res("carConfig untouched", new["carConfig"]==old["carConfig"])
+res("Audi: Porsche entries of carConfig renamed, contents kept", new["carConfig"]=={"porsche_"+k:v for k,v in old["carConfig"].items()} and len(old["carConfig"])==4)
 res("no CR left in file", b"\r" not in open(sys.argv[1],'rb').read())
 PY
 grep -c "override" "$MOD_PATH/Backup/manifest.txt" | sed 's/^/    | manifest override lines: /'
+echo "=== carConfig: an owner's own entry stays, also under a Porsche number ==="
+python3 - "$MOD_PATH/cluster_config.json" <<'PY'
+import sys
+p=sys.argv[1]; s=open(p,encoding='utf-8',newline='').read()
+s=s.replace('"Macan"','"my Audi"').replace('"carConfig": {','"carConfig": {\n    "5_1": {\n      "name": "e-tron", "gal_h264": { "mode": "stretch" }\n    },',1)
+open(p,'w',encoding='utf-8',newline='').write(s)
+PY
+mksh "$MOD_PATH/install.sh" >/dev/null 2>&1
+python3 -c "import json;k=sorted(json.load(open('$CFG'))['carConfig']);print(('PASS' if k==['4_1','5_1','porsche_5_3','porsche_6_2','porsche_6_8'] else 'FAIL')+' carConfig: own entries kept, Porsche ones renamed')"
+cp "$SCR/zip34/Mods/ClusterIntegration/Update/cluster_config.json" "$MOD_PATH/cluster_config.json"
 echo "=== root cluster_config.json warning ==="; mkdir -p /fs/sda0; cp $CFG /fs/sda0/cluster_config.json; out=$(mksh "$MOD_PATH/install.sh" 2>&1); echo "$out" | grep -q "WARN: /fs/sda0/cluster_config.json exists" && res "root config warning" PASS || res "root config warning" FAIL; rm -rf /fs
 echo "=== diag + overrides via apply_override ==="; touch "$SCR/fakesd/Mods/ClusterIntegration/diag.txt"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1
 python3 -c "import json;c=json.load(open('$CFG'))['config'];print(('PASS' if c['enableMapRender'] is False and c['forceRHD'] is True else 'FAIL')+' diag: enableMapRender=false, forceRHD kept')"
@@ -68,12 +78,13 @@ def res(n,c): print(("PASS " if c else "FAIL ")+n)
 m=dict(old["config"]["mirror"]); m["mode"]="fill capture=h264"
 res("altscreen: config mirror.mode = fill capture=h264, rest of mirror kept", new["config"]["mirror"]==m)
 g=dict(old["config"]["gal_h264"]); g.update({"codecRes":1080,"mode":"fill","panY":0.0})
-res("altscreen: gal_h264 = shipped + Audi defaults, carConfig untouched", new["config"]["gal_h264"]==g and new["carConfig"]==old["carConfig"])
+res("altscreen: gal_h264 = shipped + Audi defaults, Porsche entries renamed", new["config"]["gal_h264"]==g and new["carConfig"]=={"porsche_"+k:v for k,v in old["carConfig"].items()})
 PY
 [[ -f $AC/carplay_turns ]] && echo "$out" | grep -q 'carplay turns:     ON' && res "carplay turns: on by default on P2711, with the box and the head-up display" PASS || res "carplay turns: on by default on P2711" FAIL
 [[ -f /mnt/app/eso/hmi/lsd/jars/ClusterIntegration_Phone.jar && -x $AC/carplay_phone.so ]] && echo "$out" | grep -q 'carplay phone:     ON (' && res "carplay phone: on by default on P2711, jar and hook with the map" PASS || { res "carplay phone: on by default on P2711" FAIL; echo "$out" | grep 'carplay phone'; }
-# the tests below are about the map alone: box, head-up display, flag and phone off
-PJ=/mnt/app/eso/hmi/lsd/jars/ClusterIntegration_Phone.jar; ST="$SCR/fakesd/Mods/ClusterIntegration/settings.txt"; B='turn_box=0\nhud_navigation=0\ndestination_flag=0\n'
+[[ -x $AC/multitouch.so ]] && cmp -s $AC/multitouch.so "$MOD_PATH/multitouch/multitouch.so" && echo "$out" | grep -q 'multitouch:        ON (two fingers' && res "multitouch: on by default on P2711 with the map, hook installed" PASS || { res "multitouch: on by default on P2711" FAIL; echo "$out" | grep 'multitouch'; }
+# the tests below are about the map alone: box, head-up display, flag phone and multitouch off (BM leaves multitouch at its default)
+PJ=/mnt/app/eso/hmi/lsd/jars/ClusterIntegration_Phone.jar; ST="$SCR/fakesd/Mods/ClusterIntegration/settings.txt"; BN='turn_box=0\nhud_navigation=0\ndestination_flag=0\n'; BM="${BN}carplay_wired=0\n"; B="${BM}carplay_multitouch=0\n"; BW="${BN}carplay_multitouch=0\n"
 printf "${B}carplay_phone=0\n" > "$ST"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1
 printf '#!/bin/sh\necho "PRELOAD=$LD_PRELOAD"\n' > /mnt/app/eso/bin/apps/dio_manager.real; chmod 755 /mnt/app/eso/bin/apps/dio_manager.real
 mkdir -p /mnt/ota/modkit; : > /mnt/ota/modkit/modkit_persist.sh   # a unit where the ModKit set up its start at boot
@@ -130,6 +141,68 @@ printf "${B}" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
 touch "$SCR/fakesd/Mods/ClusterIntegration/diag.txt"; out=$(mksh "$MOD_PATH/install.sh" 2>&1); [[ -f $AC/carplay_phone_log ]] && echo "$out" | grep -q 'carplay phone:     log ON' && res "carplay phone: diag.txt turns the log on as well" PASS || { res "carplay phone: diag.txt log" FAIL; echo "$out" | grep 'carplay phone'; }
 rm -f "$SCR/fakesd/Mods/ClusterIntegration/diag.txt"; printf "${B}carplay_phone=0\ncarplay_phone_log=1\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
 [[ ! -f $AC/carplay_phone_log && ! -f $PJ ]] && res "carplay phone: no log marker while the phone is off" PASS || { res "carplay phone: log marker without phone" FAIL; echo "$out" | grep 'carplay phone'; }
+# carplay_multitouch: two fingers for CarPlay on the MMI screen, multitouch.so next to the map hook
+MT=$AC/multitouch.so; MTS="$MOD_PATH/multitouch/multitouch.so"
+echo "$out" | grep -q 'multitouch:        OFF (carplay_multitouch=0 in settings.txt)' && [[ ! -f $MT ]] && ls "$MOD_PATH/Backup" | grep -q '^multitouch.so.backup.' && res "multitouch: carplay_multitouch=0 takes the hook out, kept in Backup" PASS || { res "multitouch: carplay_multitouch=0" FAIL; echo "$out" | grep 'multitouch'; }
+printf "${BM}carplay_phone=0\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ -x $MT ]] && cmp -s $MT "$MTS" && echo "$out" | grep -q 'multitouch:        ON (two fingers' && res "multitouch: back in without the line" PASS || { res "multitouch: back in without the line" FAIL; echo "$out" | grep 'multitouch'; }
+echo "the trial build put there over SSH" > $MT; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+cmp -s $MT "$MTS" && echo "$out" | grep -q "backup target:     $MT" && ls "$MOD_PATH/Backup" | grep -q '^multitouch.so.backup.' && res "multitouch: another build on the unit is replaced, with a backup" PASS || { res "multitouch: another build replaced" FAIL; echo "$out" | grep -E 'multitouch'; }
+rm -f /tmp/dio_preload.log; mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so:$MT$" && grep -q "multitouch.so as well (carplay_multitouch)" /tmp/dio_preload.log && res "multitouch: wrapper preloads it next to the map hook" PASS || res "multitouch: wrapper preload" FAIL
+touch $AC/multitouch_off; mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so$" && res "multitouch: multitouch_off keeps it out of the wrapper" PASS || res "multitouch: multitouch_off" FAIL
+out=$(mksh "$MOD_PATH/install.sh" 2>&1); echo "$out" | grep -q "multitouch:        WARN $AC/multitouch_off exists" && echo "$out" | grep -q "skip identical:    $MT" && res "multitouch: installer warns about the off marker, hook kept on the next run" PASS || { res "multitouch: off marker warning" FAIL; echo "$out" | grep 'multitouch'; }
+rm -f $AC/multitouch_off
+printf "${BM}carplay_phone=1\n" > "$ST"; touch "$SCR/fakesd/Mods/ClusterIntegration/carplay_turns.txt"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1
+mksh /mnt/app/eso/bin/apps/dio_manager 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so:$AC/carplay_phone.so:$AC/dio_cluster.so:$MT$" && res "multitouch: last after the phone and the turn hook" PASS || res "multitouch: order with phone and turns" FAIL
+rm -f "$SCR/fakesd/Mods/ClusterIntegration/carplay_turns.txt"
+printf "${BM}carplay_phone=0\ncarplay_multitouch=1\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ -x $MT ]] && echo "$out" | grep -q 'settings:          settings.txt:.* carplay_multitouch=1' && res "multitouch: carplay_multitouch=1 in settings.txt" PASS || { res "multitouch: settings key" FAIL; echo "$out" | grep -E 'settings|multitouch'; }
+printf "${BM}carplay_phone=0\ncarplay_multitouch=2\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+echo "$out" | grep -q 'settings:          WARN line ignored (no known key=value): carplay_multitouch=2' && [[ -x $MT ]] && res "multitouch: a value other than 0 or 1 is named and ignored" PASS || { res "multitouch: bad value" FAIL; echo "$out" | grep -E 'settings|multitouch'; }
+printf "${BM}carplay_phone=0\n" > "$ST"; mv "$MTS" "$MTS.away"; out=$(mksh "$MOD_PATH/install.sh" 2>&1); rc=$?; mv "$MTS.away" "$MTS"
+[[ $rc == 0 && ! -f $MT ]] && echo "$out" | grep -q 'multitouch:        OFF (multitouch/multitouch.so is not on the card)' && [[ "$(echo "$out" | tail -1)" == "Done." ]] && res "multitouch: hook missing on the card: left out, the install goes through" PASS || { res "multitouch: missing on the card (rc=$rc)" FAIL; echo "$out" | grep 'multitouch'; }
+printf "${BM}carplay_phone=0\ncarplay_map=0\n" > "$ST"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ ! -f $MT ]] && echo "$out" | grep -q 'multitouch:        OFF (it needs the CarPlay map' && res "multitouch: not without the CarPlay map" PASS || { res "multitouch: without the map" FAIL; echo "$out" | grep 'multitouch'; }
+# carplay_wired: wired CarPlay through the hooks, carplay_wired.so as the last hook in the dio_manager wrapper, on by default on P2711/P2873
+WD=$AC/carplay_wired.so; WDS="$MOD_PATH/carplay_wired/carplay_wired.so"; WA=$AC/carplay_wired_active; WC="$SCR/fakesd/Mods/ClusterIntegration/cinemo"; DM=/mnt/app/eso/bin/apps/dio_manager
+wclean() { rm -f /tmp/dio_preload.log /tmp/carplay_wired_fails /tmp/carplay_wired_unresolved /tmp/cluster_cp.state; }
+printf "${BW}carplay_phone=0\ncarplay_wired=0\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ ! -f $WD && ! -f $WA ]] && echo "$out" | grep -q 'carplay wired:     OFF (carplay_wired=0' && res "wired: carplay_wired=0 installs nothing" PASS || { res "wired: carplay_wired=0" FAIL; echo "$out" | grep 'wired'; }
+printf "${BW}carplay_phone=0\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ -x $WD && -f $WA && ! -d $WC ]] && cmp -s $WD "$WDS" && echo "$out" | grep -q 'carplay wired:     ON (turns, recents' && grep -q "add $WD" "$MOD_PATH/Backup/manifest.txt" && grep -q "add $WA" "$MOD_PATH/Backup/manifest.txt" && res "wired: on without the line, hook and bridge marker installed" PASS || { res "wired: on by default" FAIL; echo "$out" | grep 'wired'; }
+printf "${BW}carplay_phone=0\ncarplay_wired=0\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ ! -f $WD && ! -f $WA ]] && echo "$out" | grep -q "remove wired:      $WD" && mksh $DM 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so$" && res "wired: carplay_wired=0 takes an installed hook and its marker out" PASS || { res "wired: 0 after on" FAIL; echo "$out" | grep 'wired'; }
+printf "${BW}carplay_phone=0\ncarplay_wired=2\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ -x $WD && ! -f $WA && ! -d $WC ]] && cmp -s $WD "$WDS" && echo "$out" | grep -q 'carplay wired:     MEASURE (carplay_wired=2' && grep -q "add $WD" "$MOD_PATH/Backup/manifest.txt" && echo "$out" | grep -q 'settings:          settings.txt:.* carplay_wired=2' && res "wired: carplay_wired=2 installs the hook, measuring" PASS || { res "wired: carplay_wired=2" FAIL; echo "$out" | grep -E 'wired|settings'; }
+wclean; mksh $DM 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so:$WD$" && grep -q "carplay_wired.so as well (carplay_wired)" /tmp/dio_preload.log && res "wired: wrapper preloads it after the map hook" PASS || { res "wired: wrapper preload" FAIL; cat /tmp/dio_preload.log; }
+printf "${BW}carplay_phone=0\ncarplay_wired=1\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ -x $WD && -f $WA ]] && echo "$out" | grep -q 'carplay wired:     ON (turns, recents' && echo "$out" | grep -q "skip identical:    $WD" && grep -q "add $WA" "$MOD_PATH/Backup/manifest.txt" && res "wired: carplay_wired=1 sets the bridge marker" PASS || { res "wired: carplay_wired=1" FAIL; echo "$out" | grep 'wired'; }
+printf "${BW}carplay_phone=0\ncarplay_wired=2\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ -x $WD && ! -f $WA ]] && echo "$out" | grep -q 'carplay wired:     MEASURE' && res "wired: back to 2 takes the bridge marker away" PASS || { res "wired: back to 2" FAIL; echo "$out" | grep 'wired'; }
+touch $AC/carplay_wired_off; wclean; mksh $DM 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so$" && out=$(mksh "$MOD_PATH/install.sh" 2>&1) && echo "$out" | grep -q "carplay wired:     WARN $AC/carplay_wired_off exists" && res "wired: carplay_wired_off keeps it out of the wrapper, installer warns" PASS || { res "wired: carplay_wired_off" FAIL; echo "$out" | grep 'wired'; }
+rm -f $AC/carplay_wired_off
+wclean; : > /tmp/carplay_wired_unresolved; mksh $DM 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so$" && grep -q "carplay_wired.so left out (/tmp/carplay_wired_unresolved" /tmp/dio_preload.log && res "wired: left out once it could not find Cinemo's functions" PASS || { res "wired: unresolved marker" FAIL; cat /tmp/dio_preload.log; }
+wclean; cp /mnt/app/eso/bin/apps/dio_manager.real "$SCR/dio.real.keep"; printf '#!/bin/sh\necho "PRELOAD=$LD_PRELOAD"\nexit 7\n' > /mnt/app/eso/bin/apps/dio_manager.real
+w1=$(mksh $DM 2>/dev/null); w2=$(mksh $DM 2>/dev/null); w3=$(mksh $DM 2>/dev/null); w4=$(mksh $DM 2>/dev/null); mksh $DM >/dev/null 2>&1; wrc=$?
+[[ "$w1$w2$w3" == "PRELOAD=$AC/altscreen.so:$WD""PRELOAD=$AC/altscreen.so:$WD""PRELOAD=$AC/altscreen.so:$WD" && "$w4" == "PRELOAD=$AC/altscreen.so" && $wrc == 7 && "$(cat /tmp/carplay_wired_fails)" == 3 ]] && grep -q "early failure 3 of 3" /tmp/dio_preload.log && grep -q "carplay_wired.so left out (3 early failures" /tmp/dio_preload.log && res "wired: three early failures of dio_manager with it, then started without it" PASS || { res "wired: failure counter" FAIL; echo "$w1|$w2|$w3|$w4|$wrc"; cat /tmp/dio_preload.log; }
+cp "$SCR/dio.real.keep" /mnt/app/eso/bin/apps/dio_manager.real; rm -f "$SCR/dio.real.keep"; echo 2 > /tmp/carplay_wired_fails
+mksh $DM 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so:$WD$" && [[ ! -f /tmp/carplay_wired_fails ]] && res "wired: a good run forgets earlier failures" PASS || res "wired: counter reset" FAIL
+echo garbage > /tmp/carplay_wired_fails; mksh $DM 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so:$WD$" && res "wired: a counter that is no number counts as none" PASS || res "wired: garbage counter" FAIL
+wclean; printf '@cluster_cp\nsession_active:b:true\nroute_state:n:1\n' > /tmp/cluster_cp.state; mksh $DM >/dev/null 2>&1
+[[ "$(cat /tmp/cluster_cp.state)" == "@cluster_cp
+session_active:b:false" ]] && rm -f /tmp/cluster_cp.state && mksh $DM >/dev/null 2>&1 && [[ ! -f /tmp/cluster_cp.state ]] && res "wrapper: the last connection's turn state starts as no route, none is made" PASS || { res "wrapper: turn state reset" FAIL; cat /tmp/cluster_cp.state; }
+printf "${BN}carplay_multitouch=0\ncarplay_phone=1\ncarplay_wired=2\n" > "$ST"; touch "$SCR/fakesd/Mods/ClusterIntegration/carplay_turns.txt"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1
+wclean; mksh $DM 2>/dev/null | grep -q "PRELOAD=$AC/altscreen.so:$AC/carplay_phone.so:$AC/dio_cluster.so:$WD$" && res "wired: last, after the phone and the turn hook" PASS || { res "wired: order with phone and turns" FAIL; mksh $DM; }
+rm -f "$SCR/fakesd/Mods/ClusterIntegration/carplay_turns.txt"
+printf "${BW}carplay_phone=0\ncarplay_wired=3\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+echo "$out" | grep -q 'settings:          WARN line ignored (no known key=value): carplay_wired=3' && [[ -x $WD && -f $WA ]] && echo "$out" | grep -q 'carplay wired:     ON (turns, recents' && res "wired: a value other than 0, 1 or 2 is named and ignored, the default counts" PASS || { res "wired: bad value" FAIL; echo "$out" | grep -E 'settings|wired'; }
+printf "${BW}carplay_phone=0\ncarplay_wired=0\n" > "$ST"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1; ls "$MOD_PATH/Backup" | grep -q '^carplay_wired.so.backup.' && res "wired: taken out with a backup" PASS || res "wired: backup" FAIL
+printf "${BW}carplay_phone=0\ncarplay_wired=2\n" > "$ST"; mv "$WDS" "$WDS.away"; out=$(mksh "$MOD_PATH/install.sh" 2>&1); rc=$?; mv "$WDS.away" "$WDS"
+[[ $rc == 0 && ! -f $WD ]] && echo "$out" | grep -q 'carplay wired:     OFF (carplay_wired/carplay_wired.so is not on the card)' && [[ "$(echo "$out" | tail -1)" == "Done." ]] && res "wired: hook missing on the card: left out, the install goes through" PASS || { res "wired: hook missing" FAIL; echo "$out" | grep 'wired'; }
+mksh "$MOD_PATH/install.sh" >/dev/null 2>&1; printf "${BW}carplay_phone=0\ncarplay_wired=1\ncarplay_map=0\n" > "$ST"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ ! -f $WD && ! -f $WA ]] && echo "$out" | grep -q 'carplay wired:     OFF (it needs the CarPlay map' && res "wired: not without the CarPlay map, marker gone too" PASS || { res "wired: without the map" FAIL; echo "$out" | grep 'wired'; }
+wclean
+printf "${B}carplay_phone=0\ncarplay_phone_log=1\n" > "$ST"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1   # as the phone tests left it
 printf "${B}cockpit_menu=0\n" > "$ST"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
 [[ -f $AC/cockpit_menu_off ]] && echo "$out" | grep -q 'cockpit menu:      OFF (cockpit_menu=0' && echo "$out" | grep -q 'settings:          settings.txt:.* cockpit_menu=0' && grep -q "add $AC/cockpit_menu_off" "$MOD_PATH/Backup/manifest.txt" && res "cockpit menu: cockpit_menu=0 sets the off marker" PASS || { res "cockpit menu: off marker" FAIL; echo "$out" | grep -E 'cockpit menu|settings'; }
 mkdir -p /mnt/ota/modkit; printf 'turn_box=0\nhud_navigation=1\nrubbish\n' > /mnt/ota/modkit/cockpit_menu.txt; printf '1\n' > /mnt/ota/modkit/turn_box_on_map.txt; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
@@ -160,6 +233,8 @@ printf 'eta=0\nturncard=0  # the box in the cockpit shows it\nspeedlimit=1\neta=
 [[ "$(cat $ACF)" == $'eta=0\nturncard=0\nspeedlimit=1' ]] && echo "$out" | grep -q 'altscreen conf:    WARN' && res "altscreen conf: eta and turncard are known keys, a word as value is not" PASS || { res "altscreen conf: eta and turncard" FAIL; cat $ACF; }
 printf 'ports=6200,7100\nports=six thousand\n' > "$ACS"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
 [[ "$(cat $ACF)" == 'ports=6200,7100' ]] && echo "$out" | grep -q 'altscreen conf:    WARN' && res "altscreen conf: ports is a known key, numbers only" PASS || { res "altscreen conf: ports" FAIL; cat $ACF; }
+printf 'max_fps=30\nmax_fps=fast\n' > "$ACS"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
+[[ "$(cat $ACF)" == 'max_fps=30' ]] && echo "$out" | grep -q 'altscreen conf:    WARN' && res "altscreen conf: max_fps is a known key, numbers only" PASS || { res "altscreen conf: max_fps" FAIL; cat $ACF; }
 printf '# back to the defaults\n' > "$ACS"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1; [[ ! -f $ACF ]] || res "altscreen conf: clean-up after the eta test" FAIL
 rm -f "$ACS"
 touch "$SCR/fakesd/Mods/ClusterIntegration/enable_carplay.txt"; out=$(mksh "$MOD_PATH/install.sh" 2>&1)
@@ -174,9 +249,12 @@ echo "$out" | grep -q '^NOTE:  ' && res "altscreen off: no NOTE on a run that ta
 echo "$out" | grep -q 'carplay turns:     ignored (carplay_turns needs the CarPlay map' && [[ ! -f $AC/carplay_turns ]] && res "carplay turns: ignored without the map hook" PASS || res "carplay turns: ignored without the map hook" FAIL
 touch "$SCR/fakesd/Mods/ClusterIntegration/enable_carplay_altscreen.txt"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1; rm -f "$MOD_PATH/Backup/manifest.txt"; mksh "$MOD_PATH/uninstall.sh" >/dev/null 2>&1
 [[ ! -f $AC/carplay_turns ]] && res "carplay turns: uninstall removes the marker without a manifest" PASS || res "carplay turns: uninstall removes the marker" FAIL
-mksh "$MOD_PATH/install.sh" >/dev/null 2>&1; touch $AC/carplay_phone_off $AC/carplay_phone_nomute $AC/carplay_phone_log $AC/cockpit_menu_off; mkdir -p /mnt/ota/modkit; printf 'turn_box=0\n' > /mnt/ota/modkit/cockpit_menu.txt; : > /mnt/ota/modkit/menu_off; rm -f "$MOD_PATH/Backup/manifest.txt"; out=$(mksh "$MOD_PATH/uninstall.sh" 2>&1)
+printf 'carplay_wired=1\n' >> "$SCR/fakesd/Mods/ClusterIntegration/settings.txt"
+mksh "$MOD_PATH/install.sh" >/dev/null 2>&1; touch $AC/carplay_wired_off; touch $AC/multitouch_off $AC/carplay_phone_off $AC/carplay_phone_nomute $AC/carplay_phone_log $AC/cockpit_menu_off; mkdir -p /mnt/ota/modkit; printf 'turn_box=0\n' > /mnt/ota/modkit/cockpit_menu.txt; : > /mnt/ota/modkit/menu_off; rm -f "$MOD_PATH/Backup/manifest.txt"; out=$(mksh "$MOD_PATH/uninstall.sh" 2>&1)
 [[ ! -f $AC/carplay_phone.so && ! -f $AC/carplay_phone_off && ! -f $PJ ]] && ls "$MOD_PATH/Backup" | grep -q '^carplay_phone.so.removed' && res "carplay phone: uninstall removes jar, hook and off marker, hook kept in Backup" PASS || { res "carplay phone: uninstall" FAIL; echo "$out" | grep -i phone; }
 [[ ! -f $AC/carplay_phone_nomute && ! -f $AC/carplay_phone_log ]] && echo "$out" | grep -q "remove:            $AC/carplay_phone_nomute" && echo "$out" | grep -q "remove:            $AC/carplay_phone_log" && res "carplay phone: uninstall removes the no-mute and log markers" PASS || { res "carplay phone: uninstall, markers" FAIL; echo "$out" | grep phone; }
+[[ ! -f $AC/multitouch.so && ! -f $AC/multitouch_off ]] && ls "$MOD_PATH/Backup" | grep -q '^multitouch.so.removed' && echo "$out" | grep -q "remove:            $AC/multitouch_off" && res "multitouch: uninstall removes hook and off marker, hook kept in Backup" PASS || { res "multitouch: uninstall" FAIL; echo "$out" | grep -i multitouch; }
+[[ ! -f $AC/carplay_wired.so && ! -f $AC/carplay_wired_active && ! -f $AC/carplay_wired_off ]] && ls "$MOD_PATH/Backup" | grep -q '^carplay_wired.so.removed' && echo "$out" | grep -q "remove:            $AC/carplay_wired_active" && echo "$out" | grep -q "remove:            $AC/carplay_wired_off" && res "wired: uninstall removes hook, bridge and off marker, hook kept in Backup" PASS || { res "wired: uninstall" FAIL; echo "$out" | grep -i wired; ls $AC; }
 [[ ! -f $AC/cockpit_menu_off && ! -f /mnt/ota/modkit/cockpit_menu.txt && ! -f /mnt/ota/modkit/menu_off ]] && echo "$out" | grep -q "remove:            /mnt/ota/modkit/cockpit_menu.txt" && echo "$out" | grep -q "remove:            /mnt/ota/modkit/menu_off" && echo "$out" | grep -q "remove:            $AC/cockpit_menu_off" && res "cockpit menu: uninstall removes the marker, the stored choices and menu_off" PASS || { res "cockpit menu: uninstall" FAIL; echo "$out" | grep -E 'cockpit|menu'; }
 rm -f "$SCR/fakesd/Mods/ClusterIntegration/carplay_turns.txt" "$SCR/fakesd/Mods/ClusterIntegration/enable_carplay_altscreen.txt"; setup MH2p_ER_AUG35_P2711 1 1
 touch "$SCR/fakesd/Mods/ClusterIntegration/enable_carplay_altscreen.txt"; mksh "$MOD_PATH/install.sh" >/dev/null 2>&1; echo "phys=384,144" > $AC/altscreen.conf

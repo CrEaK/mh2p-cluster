@@ -59,7 +59,10 @@ size_t ev_build_status(uint8_t *out, size_t out_cap, const ev_status_t *st);
  * Units decoded on the e-tron P2873 US, 2026-12-06:
  *   charge.currentChargeLevel       state of charge, %
  *   residual_energy.value / .unit   kWh when unit == 1
- *   range_total.currentRangeValue   km when currentRangeUnit == 1 (327 km while the car showed ~203 mi)
+ *   range_total.currentRangeValue   always km. currentRangeUnit is only the unit the cockpit shows
+ *                                   (DSICarEco: BCMERANGEUNIT_KM 0, _MLS 1, _PERCENT 2): 327 with unit 1
+ *                                   while a car set to miles showed ~203 mi; 241..198 with unit 0 on a
+ *                                   car set to km (e-tron P2711, 2026-12-23). 0 and 1 are accepted.
  *   speed_cons_1..10.value          Wh per 10 m, accepted 0.5..20 (1.72 -> 0.172 Wh/m); speed_cons_unit
  *                                   is NOT a unit (15 one day, 4 the next, same scale)
  *   grade_rise / grade_fall .value  Wh per 10 vertical m (90.26 -> 9.03 Wh/m)

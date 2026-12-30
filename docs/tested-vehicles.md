@@ -91,3 +91,5 @@ The turn box, the head-up display arrow and the flag have run on fewer cars: the
 The beta 6 parts have run on fewer cars still: CarPlay calls in the cockpit on the development A6 (P2711), Alex1907's Q8 (P2711) and tester-02's S6 (P2873), CarPlay beside the parking sensors on the development A6 only, the turn animation on that A6 and on the head-up displays of tester-02's S6 (P2873) and Alex1907's Q8 (P2711). Reports from other cars are very welcome.
 
 The beta 7 parts, likewise: each one is listed in the README under [What you get](../README.md#what-you-get) with the cars it ran on. Several have run on one car only, and the rear view with *Auto Park Camera* only on the computer.
+
+The beta 8 parts have run on the development A6 (P2711) and, as release candidates, on tester-02's S6 and FranzMaier's car (both P2873, with the head-up display; CarPlay by cable there on one drive with FranzMaier), except where the README says otherwise under [What you get](../README.md#what-you-get).

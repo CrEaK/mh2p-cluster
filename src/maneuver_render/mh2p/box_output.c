@@ -445,6 +445,44 @@ static void self_check(void);
  * first two minutes, 10 s after that), at most 12 times a start, 4 when only the head-up display's is
  * missing.
  */
+/*
+ * Every window our window manager context named and did not report closed, from
+ * the wait before our window on: Audi's gets its name only after it exists,
+ * and the context's own list leaves windows out (an S6, P2873, 2026-12-27:
+ * neither of Audi's in it for a whole drive), so these are looked at again
+ * while one of Audi's is missing.
+ */
+#define KNOWN_MAX 96
+static screen_window_t g_known[KNOWN_MAX];
+static int g_known_n = 0;
+
+static void know_window(screen_window_t w, int type) {
+    int i, hole = -1;
+    if (!w) return;
+    for (i = 0; i < g_known_n; i++) {
+        if (g_known[i] == w) {
+            if (type == SCREEN_EVENT_CLOSE) g_known[i] = NULL;
+            return;
+        }
+        if (!g_known[i]) hole = i;
+    }
+    if (type == SCREEN_EVENT_CLOSE) return;
+    if (hole >= 0) g_known[hole] = w;
+    else if (g_known_n < KNOWN_MAX) g_known[g_known_n++] = w;
+}
+
+/* The box window first: the head-up display's is taken by the process that one belongs to. */
+static void look_at_known(void) {
+    int i, had_audi = g_audi != NULL, hud = hud_output_searching();
+    for (i = 0; i < g_known_n && !g_audi; i++) check_window(g_known[i]);
+    for (i = 0; i < g_known_n && hud_output_searching(); i++)
+        if (g_known[i]) hud_output_event(g_wm, SCREEN_EVENT_PROPERTY, g_known[i]);
+    if ((!had_audi && g_audi) || (hud && !hud_output_searching()))
+        fprintf(stderr, "%s box: among the %d windows seen so far:%s%s\n", log_stamp(), g_known_n,
+                !had_audi && g_audi ? " Audi's box window" : "",
+                hud && !hud_output_searching() ? " the head-up display's window" : "");
+}
+
 static void dump_windows(screen_window_t *list, int n, int scans, unsigned unreadable) {
     static int dumps = 0;
     int i;
@@ -480,6 +518,9 @@ static void scan_existing(void) {
     if (started == 0.0) started = t;
     if (t - last < (t - started < 120.0 ? 1.0 : 10.0)) return;
     last = t;
+    look_at_known();
+    hud = hud_output_searching();
+    if (g_audi && !hud) return;
     if (screen_get_context_property_iv(g_wm, SCREEN_PROPERTY_WINDOW_COUNT, &n) != 0 || n <= 0 || n > 512) {
         unreadable++;
         if (!logged++) fprintf(stderr, "box: the list of windows is not readable (count %d, errno=%d)\n", n, errno);
@@ -522,6 +563,7 @@ void box_output_poll(void) {
             continue;
         if (screen_get_event_property_pv(g_ev, SCREEN_PROPERTY_WINDOW, (void **)&w) != 0 || !w)
             continue;
+        know_window(w, type);
         hud_output_event(g_wm, type, w);    /* the head-up display's window "60", where a car has one */
         if (type == SCREEN_EVENT_CLOSE) {
             if (w == g_audi) {
@@ -721,43 +763,56 @@ static void self_check(void) {
     }
 }
 
-/* Before our window: wait (at most max_s seconds) until Audi's window "id"
- * exists, read through a window manager context that is given up again before
- * our window is made (the order box_test and screen_probe used). */
+/*
+ * Before our window: wait (at most max_s seconds) until Audi's window "id"
+ * exists. The window manager context opened for it stays ours for good. Until
+ * beta8_rc1 it was given up here and a new one opened after our window; a
+ * context hears only of what changes while it is open, so when the navigation
+ * was done with its windows in between, neither the box window nor the
+ * head-up display's was ever found and there was nothing to mirror: the box
+ * empty between the turns until the MMI restarted (an S6, P2873, 2026-12-27,
+ * the first complete log; there 1 of 97 starts without the box window, 12
+ * without the head-up display's, which gets its name right after it). Our
+ * window made again (retake()) always came with the context open.
+ */
 static void wait_for_audi(int max_s) {
-    screen_context_t wm = NULL;
-    screen_event_t ev = NULL;
     double t0 = now_s(), said = t0;
     int found = 0;
-    if (max_s <= 0) return;
-    if (screen_create_context(&wm, SCREEN_WINDOW_MANAGER_CONTEXT) != 0 || screen_create_event(&ev) != 0) {
-        fprintf(stderr, "box: cannot look for Audi's window (errno=%d), not waiting\n", errno);
-        if (wm) screen_destroy_context(wm);
+    if (screen_create_context(&g_wm, SCREEN_WINDOW_MANAGER_CONTEXT) != 0) {
+        fprintf(stderr, "box: window manager context failed errno=%d (%s), no mirroring\n",
+                errno, strerror(errno));
+        g_wm = NULL;
         return;
     }
+    if (screen_create_event(&g_ev) != 0) {
+        fprintf(stderr, "box: create_event failed, no mirroring\n");
+        g_ev = NULL;
+        return;
+    }
+    if (max_s <= 0) return;
     while (!found && now_s() - t0 < max_s) {
         int type = SCREEN_EVENT_NONE, pid = -1;
         char wid[64] = "";
         screen_window_t w = NULL;
         if (cr_watchdog_alive) cr_watchdog_alive();
-        if (screen_get_event(wm, ev, 500000000ULL) != 0) break;
-        screen_get_event_property_iv(ev, SCREEN_PROPERTY_TYPE, &type);
-        if (type != SCREEN_EVENT_CREATE && type != SCREEN_EVENT_PROPERTY) {
+        if (screen_get_event(g_wm, g_ev, 500000000ULL) != 0) break;
+        screen_get_event_property_iv(g_ev, SCREEN_PROPERTY_TYPE, &type);
+        if (type != SCREEN_EVENT_CREATE && type != SCREEN_EVENT_PROPERTY && type != SCREEN_EVENT_CLOSE) {
             if (now_s() - said > 30.0) {
                 said = now_s();
                 fprintf(stderr, "box: still waiting for Audi's window \"%s\" (%.0f s)\n", g_id, said - t0);
             }
             continue;
         }
-        if (screen_get_event_property_pv(ev, SCREEN_PROPERTY_WINDOW, (void **)&w) != 0 || !w) continue;
+        if (screen_get_event_property_pv(g_ev, SCREEN_PROPERTY_WINDOW, (void **)&w) != 0 || !w) continue;
+        know_window(w, type);
+        if (type == SCREEN_EVENT_CLOSE) continue;
         if (screen_get_window_property_cv(w, SCREEN_PROPERTY_ID_STRING, (int)sizeof(wid) - 1, wid) != 0) continue;
         screen_get_window_property_iv(w, SCREEN_PROPERTY_OWNER_PID, &pid);
         if ((!strcmp(wid, g_id) || !strcmp(wid, g_alias)) && pid != (int)getpid()) found = 1;
     }
     fprintf(stderr, "box: Audi's window \"%s\" %s after %.1f s\n", g_id, found ? "is there" : "not seen",
             now_s() - t0);
-    screen_destroy_event(ev);
-    screen_destroy_context(wm);
 }
 
 int box_output_init(screen_context_t ctx, const char *id, const char *arcore, int wait_s) {
@@ -789,8 +844,8 @@ int box_output_init(screen_context_t ctx, const char *id, const char *arcore, in
 
     /* Audi's window must be there first: the display manager keeps the
      * newest window of an ID, so one of Audi's made after ours would take the
-     * box. Then our window, before we act as window manager for good (the
-     * order box_test used). */
+     * box. Then our window; the windows named while waiting are looked at with
+     * the first poll (scan_existing()). */
     wait_for_audi(wait_s);
     if (create_window(&g_win) != 0) {
         g_win = NULL;
@@ -799,14 +854,6 @@ int box_output_init(screen_context_t ctx, const char *id, const char *arcore, in
     fprintf(stderr, "box: window \"%s\" %dx%d (CPU) pid %d\n", g_id, g_bufw, BOX_H, (int)getpid());
     post(fill_blank, NULL);
 
-    if (screen_create_context(&g_wm, SCREEN_WINDOW_MANAGER_CONTEXT) != 0) {
-        fprintf(stderr, "box: window manager context failed errno=%d (%s), no mirroring\n",
-                errno, strerror(errno));
-        g_wm = NULL;
-    } else if (screen_create_event(&g_ev) != 0) {
-        fprintf(stderr, "box: create_event failed, no mirroring\n");
-        g_ev = NULL;
-    }
     if (!g_as) open_display();      /* only the self-check reads display 2 */
     return 0;
 }
