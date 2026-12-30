@@ -106,11 +106,12 @@ Where the map has been reported in the cockpit so far. A tick means it shows the
 | [A7 (C8)](docs/tested-vehicles.md#a7-c8) | P2711 | ✓ | ✓ | |
 | [S6 (C8)](docs/tested-vehicles.md#s6-c8) | P2873 | ✓ | not reported | |
 | [RS6 (C8)](docs/tested-vehicles.md#rs6-c8) | P2873 | not reported | ✓ | |
+| [A8 (D5)](docs/tested-vehicles.md#a8-d5) | P2873 | not reported | ✓ | |
 | [S8 (D5)](docs/tested-vehicles.md#s8-d5) | P2873 | not reported | ✓ | |
 | [e-tron](docs/tested-vehicles.md#e-tron) | P2711, P2873 | ✓ | ✓ | also on the Asian software |
 | [Q3 (F3)](docs/tested-vehicles.md#q3-f3) | P2711, P2873 | ✓ | ✓ | 12.3" cockpit; CarPlay reported with `cockpit_size=1920x722` |
 | [Q7](docs/tested-vehicles.md#q7) | P2711, P2873 | ✓ | ✓ | |
-| [Q8](docs/tested-vehicles.md#q8) | P2711 | ✓ | not reported | |
+| [Q8](docs/tested-vehicles.md#q8) | P2711, P2873 | ✓ | ✓ | Android Auto reported on beta 7 with `fill` set by hand in `cluster_config.json` |
 
 Each car links to its reports in [docs/tested-vehicles.md](docs/tested-vehicles.md): who reported it, with which beta, wireless or by cable, and what else ran.
 

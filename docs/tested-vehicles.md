@@ -38,6 +38,12 @@ If your car is missing, please open an [issue](https://github.com/CrEaK/mh2p-clu
 |---|---|---|---|---|
 | RS6 C8 2020, head-up display | `MH2p_ER_AUG35_P2873` | not reported | ✓ by cable, beta 7, also in the RS view; the turns on the head-up display work | h3lp1ngh4nd ([#60](https://github.com/CrEaK/mh2p-cluster/issues/60)) |
 
+## A8 (D5)
+
+| Car | MMI software | CarPlay map | Android Auto map | Reported by |
+|---|---|---|---|---|
+| A8 D5 | `MH2p_ER_AUG35_P2873` | not reported | ✓ with an AAWireless adapter, with Google Maps; also runs without the cockpit map | tebalto ([#48](https://github.com/CrEaK/mh2p-cluster/issues/48)) |
+
 ## S8 (D5)
 
 | Car | MMI software | CarPlay map | Android Auto map | Reported by |
@@ -79,6 +85,7 @@ If your car is missing, please open an [issue](https://github.com/CrEaK/mh2p-clu
 | Q8 2019 | not stated | ✓ | not reported | Eazyeric911 |
 | Q8 2019, head-up display | P2711 | ✓ wireless; beta 6: turn animation on the head-up display, CarPlay calls in the cockpit | not reported | Alex1907 |
 | Q8 2020, no head-up display | `MH2p_ER_AUG35_P2711` (as reported, noted before a software update) | ✓ wireless, beta 6 | not reported | mariusmonoranu-sys ([#52](https://github.com/CrEaK/mh2p-cluster/issues/52)) |
+| Q8 2019, head-up display, with the Q3 Team mod installed | `MH2p_ER_AUG35_P2873` | switched off by the installer on this unit | ✓ with an AAWireless adapter, beta 7, with Google Maps and Waze; fills the cockpit only after replacing `"letter"` with `"fill"` in `cluster_config.json`, and shows in night mode only | dimitrov ([#68](https://github.com/CrEaK/mh2p-cluster/issues/68)) |
 
 ## Known not to work
 
