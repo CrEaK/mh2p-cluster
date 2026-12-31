@@ -11,8 +11,9 @@ If your car is missing, please open an [issue](https://github.com/CrEaK/mh2p-clu
 | A6 C8 | `MH2p_ER_AUG35_P2711` | ✓ wireless and by cable | ✓ | development car |
 | A6 C8 2019 (US), head-up display | `MH2p_US_AUG35_P2711` | ✓ wireless | not reported | pbalazaar |
 | A6 C8 | P2711 | not reported | ✓ | ImSundee |
-| A6 C8 2020 | `MH2p_AS_AUG35_P2873` | ✓ wireless and by cable, all three layouts; test packages for beta 7: the phone's turn in Audi's box (wireless) | not reported | brian06100227 ([#23](https://github.com/CrEaK/mh2p-cluster/issues/23)) |
+| A6 C8 2020 | `MH2p_AS_AUG35_P2873` | ✓ wireless and by cable, all three layouts; test packages for beta 7: the phone's turn in Audi's box (wireless); beta 8: turns and calls by cable too, on a drive of over two hours | not reported | brian06100227 ([#23](https://github.com/CrEaK/mh2p-cluster/issues/23)) |
 | A6 C8 | `MH2p_AS_AUG35_P2873` | ✓ wireless; test packages for beta 7: the phone's turn in Audi's box | not reported | fantao888 ([#23](https://github.com/CrEaK/mh2p-cluster/issues/23)) |
+| A6L C8 (China), 12.3" cockpit | `MH2p_AS_AUG35_P2711` | ✓ by cable, beta 8, with Amap; the turn box, the turn animation, the call list and the Chinese menu work | not reported | ZSNBXHM ([#70](https://github.com/CrEaK/mh2p-cluster/issues/70)) |
 | A6 C8 | `MH2p_ER_AUG35_P2873` | not reported | ✓, the picture smears at times ([#4](https://github.com/CrEaK/mh2p-cluster/issues/4)) | Lucain872 |
 | A6 C8 55 TFSI e 2020 | `MH2p_ER_AUG35_P2873` | ✓ wireless, beta 6 | not reported | yh49fnkzmh-design ([#30](https://github.com/CrEaK/mh2p-cluster/issues/30)) |
 | A6 C8 2019, right-hand drive | `MH2p_ER_AUG35_P2873` | ✓ beta 7, with Google Maps and Apple Maps; the phone's turn in Audi's box, recent calls and favourites work | not reported | Cankocc ([#56](https://github.com/CrEaK/mh2p-cluster/issues/56)) |
@@ -25,6 +26,7 @@ If your car is missing, please open an [issue](https://github.com/CrEaK/mh2p-clu
 |---|---|---|---|---|
 | A7 C8 2020, layout Performance | `MH2p_ER_AUG35_P2711` | not reported | ✓ by cable and with an AAWireless adapter, beta 6; in the small Performance view only the left part of the map shows ([#31](https://github.com/CrEaK/mh2p-cluster/issues/31)) | Gorgos3 |
 | A7 Sportback C8 2019 (UK), full Virtual Cockpit | `MH2p_ER_AUG35_P2711` | ✓ by cable, beta 6, with Google Maps and Apple Maps | not tested (iPhone only) | hma675ytp-afk ([#45](https://github.com/CrEaK/mh2p-cluster/issues/45)) |
+| A7 Sportback C8 2019 (EU), head-up display | `MH2p_ER_AUG35_P2711` | not reported | ✓ with an AAWireless adapter, beta 7, in all cockpit views; the head-up display arrow and the arrival time work | null-vector-dev ([#71](https://github.com/CrEaK/mh2p-cluster/issues/71)) |
 
 ## S6 (C8)
 
@@ -69,6 +71,8 @@ If your car is missing, please open an [issue](https://github.com/CrEaK/mh2p-clu
 | Q3 F3 2019, Virtual Cockpit Plus | `MH2p_ER_AU_P2873` (as reported) | ✓ with `cockpit_size=1920x722` | not reported | carlomaiorano1987-cmd, KimioN42 ([#6](https://github.com/CrEaK/mh2p-cluster/issues/6)) |
 | Q3 Sportback | not stated | ✓ beta 6 | not reported | rikypessia-jpg ([#6](https://github.com/CrEaK/mh2p-cluster/issues/6)) |
 | Q3 F3 2021, right-hand drive, 12.3" cockpit | `MH2p_ER_AU_P2711` | not reported | ✓ beta 7, with Waze | vvb-prog ([#61](https://github.com/CrEaK/mh2p-cluster/issues/61)) |
+| Q3 F3 2020, 12.3" cockpit, layout Performance | `MH2p_ER_AU_P2711` | ✓ beta 7, with Google Maps, without `cockpit_size`; installed from a USB stick | not reported | SGlinka7 ([#72](https://github.com/CrEaK/mh2p-cluster/issues/72)) |
+| Q3 F3 2021 (US), 12.3" Virtual Cockpit Plus | `MH2p_US_AU_P2873` | ✓ wireless, beta 8, with Waze, without `settings.txt` | not reported | adamo010-1 ([#6](https://github.com/CrEaK/mh2p-cluster/issues/6)) |
 
 ## Q7
 
